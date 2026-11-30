@@ -66,6 +66,15 @@ module Database
     connection.exec(sql).getvalue(0, 0) == '1'
   end
 
+  def wraparound_vacuum_running_on_archive?(connection)
+    sql = <<~SQL
+      SELECT count(*) FROM pg_stat_activity
+       WHERE backend_type = 'autovacuum worker'
+         AND query LIKE 'autovacuum: VACUUM %archive (to prevent wraparound)'
+    SQL
+    connection.exec(sql).getvalue(0, 0) == '1'
+  end
+
   def autovacuum_cancellations
     log = ENV.fetch('LOCKWISE_TEST_SERVER_LOG') { raise 'run the specs through bin/test' }
     File.read(log).scan('canceling autovacuum task').size

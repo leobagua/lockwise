@@ -5,8 +5,10 @@ module Lockwise
   class TransactionOpenError < Error; end
 
   # started tells one transaction of a session from the next. A regular
-  # autovacuum yields to the weak lock, so nobody has to wait for it.
-  Blocker = Struct.new(:pid, :application, :backend_type, :age, :started, :yields_to_weak_lock, :waiting)
+  # autovacuum yields to the weak lock, so nobody has to wait for it. One that
+  # prevents wraparound does not yield.
+  Blocker = Struct.new(:pid, :application, :backend_type, :age, :started, :yields_to_weak_lock, :waiting,
+                       :prevents_wraparound)
 
   # Raised when the time runs out before the strong lock could be asked for.
   class GaveUpError < Error

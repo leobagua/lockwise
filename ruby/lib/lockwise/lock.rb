@@ -68,7 +68,7 @@ module Lockwise
         return if long_transactions.empty?
 
         until @blockers.gone?(long_transactions)
-          raise GiveUp, 'long_blockers' if monotonic_now >= @deadline
+          raise GiveUp, @blockers.reason_to_give_up(long_transactions) if monotonic_now >= @deadline
 
           sleep(@poll)
         end

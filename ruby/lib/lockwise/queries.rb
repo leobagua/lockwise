@@ -31,12 +31,16 @@ module Lockwise
              pg_stat_activity.xact_start::text AS started,
              pg_stat_activity.backend_type = 'autovacuum worker'
                AND pg_stat_activity.query NOT LIKE '%(to prevent wraparound)' AS yields_to_weak_lock,
-             false AS waiting
+             false AS waiting,
+             pg_stat_activity.backend_type = 'autovacuum worker'
+               AND pg_stat_activity.query LIKE '%(to prevent wraparound)' AS prevents_wraparound
         FROM table_locks
         JOIN pg_stat_activity ON pg_stat_activity.pid = table_locks.pid
        WHERE table_locks.granted
          AND table_locks.mode = ANY($2::text[])
-         AND pg_stat_activity.xact_start <= clock_timestamp() - make_interval(secs => $3)
+         AND (pg_stat_activity.xact_start <= clock_timestamp() - make_interval(secs => $3)
+              OR pg_stat_activity.backend_type = 'autovacuum worker'
+                 AND pg_stat_activity.query LIKE '%(to prevent wraparound)')
        GROUP BY pg_stat_activity.pid, pg_stat_activity.application_name, pg_stat_activity.backend_type,
                 pg_stat_activity.xact_start, pg_stat_activity.query
       UNION ALL
@@ -45,6 +49,7 @@ module Lockwise
              'prepared transaction',
              extract(epoch FROM clock_timestamp() - pg_prepared_xacts.prepared),
              NULL::text,
+             false,
              false,
              false
         FROM table_locks
@@ -63,7 +68,8 @@ module Lockwise
              extract(epoch FROM clock_timestamp() - pg_stat_activity.xact_start),
              pg_stat_activity.xact_start::text,
              false,
-             true
+             true,
+             false
         FROM table_locks
         JOIN pg_stat_activity ON pg_stat_activity.pid = table_locks.pid
        WHERE NOT table_locks.granted

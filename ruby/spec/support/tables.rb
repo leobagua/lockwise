@@ -34,4 +34,31 @@ module Tables
     connection.exec("INSERT INTO ledger SELECT number, repeat('x', 200) FROM generate_series(1, 50000) AS number")
     connection.exec('DELETE FROM ledger WHERE id % 2 = 0')
   end
+
+  # The table is older than its autovacuum_freeze_max_age, so an autovacuum
+  # that prevents wraparound starts on it. The cost settings make it last
+  # a few seconds.
+  def create_archive_table_with_a_due_wraparound_vacuum(connection)
+    connection.exec('SET client_min_messages = warning')
+    connection.exec('DROP TABLE IF EXISTS archive')
+    connection.exec(<<~SQL)
+      CREATE TABLE archive (id int) WITH (
+        autovacuum_freeze_max_age = 100000, autovacuum_vacuum_cost_delay = 100, autovacuum_vacuum_cost_limit = 1)
+    SQL
+    connection.exec('INSERT INTO archive SELECT generate_series(1, 4000)')
+    use_transaction_ids(connection, 110_000)
+  end
+
+  def use_transaction_ids(connection, amount)
+    connection.exec(<<~SQL)
+      CREATE OR REPLACE PROCEDURE use_transaction_ids(amount int) LANGUAGE plpgsql AS $$
+      BEGIN
+        FOR step IN 1..amount LOOP
+          PERFORM pg_current_xact_id();
+          COMMIT;
+        END LOOP;
+      END $$
+    SQL
+    connection.exec("CALL use_transaction_ids(#{amount})")
+  end
 end

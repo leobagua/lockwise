@@ -19,7 +19,8 @@ module Lockwise
       @conflicts = CONFLICTS.fetch(explicit_lock, EVERY_LOCK)
     end
 
-    # Transactions that would keep the tables paused for longer than allowed.
+    # Transactions that would keep the tables paused for longer than allowed,
+    # and any autovacuum that prevents wraparound, whatever its age.
     def long_transactions
       long(find(@conflicts, @max_pause))
     end
@@ -34,6 +35,10 @@ module Lockwise
       'long_blockers' unless long(found).empty?
     end
 
+    def reason_to_give_up(blockers)
+      blockers.any?(&:prevents_wraparound) ? 'wraparound_vacuum' : 'long_blockers'
+    end
+
     def gone?(blockers)
       sessions, prepared = blockers.partition(&:pid)
       binds = [sessions.map(&:pid), sessions.map(&:started), prepared.map(&:application)]
@@ -44,7 +49,7 @@ module Lockwise
     def behind(reason)
       case reason
       when 'prelock_timeout' then find(WEAK_LOCK_CONFLICTS, 0).reject(&:waiting)
-      when 'long_blockers' then long_transactions
+      when 'long_blockers', 'wraparound_vacuum' then long_transactions
       else find(@conflicts, 0).reject(&:waiting)
       end
     end
@@ -63,7 +68,8 @@ module Lockwise
     def find(modes, minimum_age)
       @connection.select(Queries::BLOCKERS, [@tables, modes, minimum_age]).map do |row|
         Blocker.new(row['pid']&.to_i, row['application_name'], row['backend_type'], row['age'].to_f,
-                    row['started'], true?(row['yields_to_weak_lock']), true?(row['waiting']))
+                    row['started'], true?(row['yields_to_weak_lock']), true?(row['waiting']),
+                    true?(row['prevents_wraparound']))
       end
     end
   end
