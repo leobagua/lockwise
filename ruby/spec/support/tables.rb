@@ -29,7 +29,7 @@ module Tables
       CREATE TABLE ledger (id int, pad text) WITH (
         autovacuum_vacuum_threshold = 0, autovacuum_vacuum_scale_factor = 0,
         autovacuum_vacuum_insert_threshold = -1, autovacuum_analyze_threshold = 2000000000,
-        autovacuum_vacuum_cost_delay = 100, autovacuum_vacuum_cost_limit = 1)
+        autovacuum_vacuum_cost_delay = 100, autovacuum_vacuum_cost_limit = 1, log_autovacuum_min_duration = 0)
     SQL
     connection.exec("INSERT INTO ledger SELECT number, repeat('x', 200) FROM generate_series(1, 50000) AS number")
     connection.exec('DELETE FROM ledger WHERE id % 2 = 0')

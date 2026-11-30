@@ -71,6 +71,16 @@ module Database
     File.read(log).scan('canceling autovacuum task').size
   end
 
+  def autovacuum_skips
+    log = ENV.fetch('LOCKWISE_TEST_SERVER_LOG') { raise 'run the specs through bin/test' }
+    File.read(log).scan('skipping vacuum of "ledger"').size
+  end
+
+  def lock_requests_waiting_on_ledger(connection)
+    sql = "SELECT count(*) FROM pg_locks WHERE pg_locks.relation = 'ledger'::regclass AND NOT pg_locks.granted"
+    connection.exec(sql).getvalue(0, 0).to_i
+  end
+
   def monotonic_now
     Process.clock_gettime(Process::CLOCK_MONOTONIC)
   end

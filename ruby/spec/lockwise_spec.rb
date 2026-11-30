@@ -68,7 +68,94 @@ RSpec.describe Lockwise do
     described_class.with_lock(connection, 'accounts', max_pause: 0.5, poll: 0.05) { nil }
     blocker.join
 
-    expect(reads).to eq(2) # one that finds the long transaction, one after it is gone
+    expect(reads).to eq(3) # finds the long transaction, sees it gone, looks with the weak lock held
+  end
+
+  context 'when something changes while it takes the weak lock' do
+    # Runs the given block once, right before the look that happens with the weak lock held.
+    def before_the_look_with_the_weak_lock
+      done = false
+      allow(connection).to receive(:exec_params).and_wrap_original do |original, sql, *rest|
+        if !done && sql.include?('pg_locks') && connection.transaction_status == PG::PQTRANS_INTRANS
+          done = true
+          yield
+        end
+        original.call(sql, *rest)
+      end
+    end
+
+    def add_note_at(**options)
+      described_class.with_lock(connection, 'accounts', max_pause: 0.5, poll: 0.05, cooldown: 0.2, **options) do
+        connection.exec('ALTER TABLE accounts ADD COLUMN note text')
+        monotonic_now
+      end
+    end
+
+    it 'starts over when another session waits behind the weak lock' do
+      intruder = nil
+      before_the_look_with_the_weak_lock do
+        intruder = Thread.new do
+          other = connect
+          other.exec('BEGIN; LOCK TABLE accounts IN ACCESS EXCLUSIVE MODE; COMMIT')
+          other.close
+          monotonic_now
+        end
+        sleep 0.3 # the intruder is now waiting for the weak lock to go away
+      end
+
+      applied_at = add_note_at
+
+      expect(intruder&.value).to be < applied_at
+    end
+
+    it 'starts over when a transaction has become long' do
+      release, blocker = open_transaction
+      releaser = release_after(release, 1.5)
+      before_the_look_with_the_weak_lock { sleep 0.6 } # the young transaction is now older than max_pause
+
+      block_ran_at = []
+      described_class.with_lock(connection, 'accounts', max_pause: 0.5, poll: 0.05, cooldown: 0.2) do
+        block_ran_at << monotonic_now
+      end
+      blocker.join
+
+      expect(block_ran_at.size).to eq(1)
+      expect(block_ran_at.first).to be > releaser.value
+    end
+  end
+
+  it 'keeps the pause below the deadlock_timeout of the server' do
+    lock_timeout = described_class.with_lock(connection, 'accounts', max_pause: 3) do
+      connection.exec('SHOW lock_timeout').getvalue(0, 0)
+    end
+
+    expect(lock_timeout).to eq('900ms')
+  end
+
+  it 'gives up the wait before Postgres looks for a deadlock' do
+    connection.exec('DROP TABLE IF EXISTS owners')
+    connection.exec('CREATE TABLE owners (id int PRIMARY KEY)')
+    go = Queue.new
+    other = Thread.new do
+      reader = connect
+      reader.exec('BEGIN; SELECT * FROM owners')
+      go.pop
+      sleep 0.3 # the block is now waiting for this reader
+      reader.exec('LOCK TABLE accounts IN SHARE ROW EXCLUSIVE MODE; COMMIT')
+      reader.close
+    end
+    sleep 0.2
+
+    block_runs = 0
+    described_class.with_lock(connection, 'accounts', max_pause: 3, poll: 0.05, cooldown: 0.2) do
+      block_runs += 1
+      go.push(true) if block_runs == 1
+      connection.exec('ALTER TABLE owners ADD COLUMN note text')
+    end
+    other.join
+
+    expect(block_runs).to eq(2)
+    expect(column_exists?(connection, 'note', table: 'owners')).to be(true)
   end
 
   it 'lets two runs on the same table both finish' do

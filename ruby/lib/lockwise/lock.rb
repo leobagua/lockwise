@@ -17,14 +17,17 @@ module Lockwise
     # Postgres cancels a regular autovacuum when a session has waited for
     # deadlock_timeout behind it. The weak lock waits a little longer than that.
     WEAK_LOCK_MARGIN = 0.5
+    # The DDL gives up its wait before Postgres looks for a deadlock, so no
+    # session is ended by one.
+    PAUSE_PERCENTAGE_OF_DEADLOCK_TIMEOUT = 90
 
     def initialize(connection, tables, access_exclusive_in_order: false, share_row_exclusive_in_order: false,
                    max_pause: 3.0, poll: 0.2, cooldown: 10.0, max_runtime: 120.0)
       @connection = Adapters.for(connection)
       @tables = Tables.new(@connection, tables)
       @explicit_lock = explicit_lock(access_exclusive_in_order, share_row_exclusive_in_order)
-      @blockers = Blockers.new(@connection, @tables.names, max_pause, @explicit_lock)
-      @max_pause = max_pause
+      @max_pause = [max_pause, deadlock_timeout * PAUSE_PERCENTAGE_OF_DEADLOCK_TIMEOUT / 100.0].min
+      @blockers = Blockers.new(@connection, @tables.names, @max_pause, @explicit_lock)
       @poll = poll
       @cooldown = cooldown
       @max_runtime = max_runtime
@@ -72,8 +75,11 @@ module Lockwise
       end
     end
 
+    # The weak lock may have waited for an autovacuum to yield, so the tables
+    # are looked at once more with it held.
     def lock_and_run(&)
-      raise StartOver, 'prelock_timeout' unless take_weak_lock
+      reason = take_weak_lock ? @blockers.reason_to_start_over : 'prelock_timeout'
+      raise StartOver, reason if reason
 
       @connection.execute("SET LOCAL statement_timeout = '#{@statement_timeout}'")
       with_lock_timeout(&)
