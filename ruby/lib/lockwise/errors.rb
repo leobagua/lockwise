@@ -4,6 +4,17 @@ module Lockwise
   class Error < StandardError; end
   class TransactionOpenError < Error; end
 
+  # Raised before any lock is asked for, when a table needs a freeze first.
+  class TableMaxAgeReachedError < Error
+    attr_reader :table, :age
+
+    def initialize(table, age, max_table_age)
+      @table = table
+      @age = age
+      super("#{table} is #{age} transactions old, above max_table_age (#{max_table_age})")
+    end
+  end
+
   # started tells one transaction of a session from the next. A regular
   # autovacuum yields to the weak lock, so nobody has to wait for it. One that
   # prevents wraparound does not yield.

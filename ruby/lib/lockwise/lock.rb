@@ -22,9 +22,9 @@ module Lockwise
     PAUSE_PERCENTAGE_OF_DEADLOCK_TIMEOUT = 90
 
     def initialize(connection, tables, access_exclusive_in_order: false, share_row_exclusive_in_order: false,
-                   max_pause: 3.0, poll: 0.2, cooldown: 10.0, max_runtime: 120.0)
+                   max_pause: 3.0, poll: 0.2, cooldown: 10.0, max_runtime: 120.0, max_table_age: 1_000_000_000)
       @connection = Adapters.for(connection)
-      @tables = Tables.new(@connection, tables)
+      @tables = Tables.new(@connection, tables, max_table_age)
       @explicit_lock = explicit_lock(access_exclusive_in_order, share_row_exclusive_in_order)
       @max_pause = [max_pause, deadlock_timeout * PAUSE_PERCENTAGE_OF_DEADLOCK_TIMEOUT / 100.0].min
       @blockers = Blockers.new(@connection, @tables.names, @max_pause, @explicit_lock)
@@ -35,6 +35,7 @@ module Lockwise
 
     def run(&)
       refuse_open_transaction
+      @tables.refuse_too_old
       @deadline = monotonic_now + @max_runtime
       attempt(&)
     end
@@ -98,8 +99,7 @@ module Lockwise
     end
 
     def deadlock_timeout
-      sql = "SELECT pg_settings.setting FROM pg_settings WHERE pg_settings.name = 'deadlock_timeout'"
-      @deadlock_timeout ||= @connection.select(sql, []).first['setting'].to_f / 1000
+      @deadlock_timeout ||= @connection.select(Queries::DEADLOCK_TIMEOUT, []).first['setting'].to_f / 1000
     end
 
     def with_lock_timeout

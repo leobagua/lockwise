@@ -3,6 +3,8 @@
 module Lockwise
   # The SQL that finds the blockers.
   module Queries
+    DEADLOCK_TIMEOUT = "SELECT pg_settings.setting FROM pg_settings WHERE pg_settings.name = 'deadlock_timeout'"
+
     # A prepared transaction keeps its locks without a session, so it is not in
     # pg_stat_activity. Its locks have no pid, and its transactionid lock leads
     # to pg_prepared_xacts. pg_locks is read once, because each read is costly.
