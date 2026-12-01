@@ -53,7 +53,7 @@ wraparound_waiting="SELECT count(*) = 1 FROM pg_stat_activity
     AND query LIKE 'autovacuum: VACUUM %h3w% (to prevent wraparound)'"
 
 if wait_for "$wraparound_waiting" 15; then
-  dml=$(mig "BEGIN; SET LOCAL statement_timeout = '1s'; INSERT INTO h3w VALUES (0); SELECT count(*) > 0 FROM h3w; COMMIT")
+  dml=$(mig "BEGIN; SET LOCAL statement_timeout = '1s'; INSERT INTO h3w VALUES (0); SELECT count(*) > 0 FROM h3w")
   if [ "$dml" = t ]; then
     report H3-wraparound PASSOU "anti-wraparound espera na fila e DML segue"
   else

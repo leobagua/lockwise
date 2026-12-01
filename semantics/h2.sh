@@ -22,10 +22,12 @@ SQL
   wait_for "$(waiting_on_lock h2_waiter)" 5
 }
 
+# The SELECT comes last, because psql before 15 prints only the last result
+# of a -c with several statements. The transaction ends with the session.
 probe() {
   mig "BEGIN; SET LOCAL statement_timeout = '1s'; $1;
-       SELECT fastpath FROM pg_locks WHERE pid = pg_backend_pid() AND relation = 'h2'::regclass AND mode = '$2';
-       COMMIT" | tr '\n' ' '
+       SELECT fastpath FROM pg_locks WHERE pid = pg_backend_pid() AND relation = 'h2'::regclass AND mode = '$2'" |
+    tr '\n' ' '
 }
 
 queue_behind_holder "SHARE UPDATE EXCLUSIVE"
