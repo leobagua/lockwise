@@ -58,13 +58,13 @@ The cancel is Postgres behaviour. lockwise only waits. It sends no signal and ne
 ```mermaid
 flowchart TD
     start([Start]) --> age{Table needs a freeze?}
-    age -- yes --> refused([Refuse to run])
+    age -- yes --> refused([Throw an error and stop])
     age -- no --> turn[Wait for its turn on the table]
     turn --> look[Look at who is using the table. No lock held]
     look --> long{Long transaction or anti-wraparound vacuum?}
     long -- yes --> wait[Wait for it to end. Traffic keeps running]
     wait --> look
-    wait -. time is up .-> gaveup([Give up and name the blockers])
+    wait -. time is up .-> gaveup([Throw an error with the name and pid of the blockers])
     long -- no --> ask[Open a short transaction. Ask for the weak lock, SHARE UPDATE EXCLUSIVE]
     ask --> vacuum{Autovacuum on the table?}
     vacuum -- yes --> cancel[Wait for deadlock_timeout. Postgres cancels the autovacuum]
