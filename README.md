@@ -30,9 +30,9 @@ The usual fix is to go to the entrance of the bridge and lower the gate. If a sl
 
 lockwise does this instead.
 
-1. **The worker hangs a sign at the entrance, "maintenance scheduled".** The sign is the weak lock. Cars ignore it and keep crossing. The sign is for other maintenance crews. The street sweeper, which is autovacuum, leaves the bridge and stays away. Another worker with another repair waits for his turn.
-2. **He watches the bridge.** Is there a slow truck? Then he waits. Cars keep crossing.
-3. **When only fast cars are left, he lowers the gate.** The cars on the bridge leave in a moment. He performs the repair and reopens the bridge.
+1. **The worker watches the bridge.** Is there a slow truck? Then he waits, away from the entrance. Cars keep crossing.
+2. **When only fast cars are left, he hangs a sign at the entrance, "maintenance scheduled".** The sign is the weak lock. Cars ignore it and keep crossing. The sign is for other maintenance crews. The street sweeper, which is autovacuum, leaves the bridge and stays away. Another worker with another repair waits for his turn.
+3. **He looks at the bridge once more and lowers the gate.** The cars on the bridge leave in a moment. He performs the repair and reopens the bridge.
 
 The gate still goes down once. It stays down for a short time, because the worker chose the moment.
 
@@ -40,33 +40,44 @@ The gate still goes down once. It stays down for a short time, because the worke
 
 [![lockwise waits on a weak lock and pauses the table once](https://img.youtube.com/vi/xVzBXSboraU/hqdefault.jpg)](https://www.youtube.com/watch?v=xVzBXSboraU)
 
-It does three things, in this order.
+It does four things, in this order.
 
-1. **Waits without getting in the way.** It first takes a weak lock, `SHARE UPDATE EXCLUSIVE`. This lock does not block reads or writes. It moves autovacuum out of the way and puts DDLs in a queue.
-2. **Looks before it asks.** It checks who is using the table and for how long. If there is a long transaction, it waits for it to end. The table keeps working.
-3. **Runs the DDL with a deadline.** The DDL asks for its own operational lock. If the lock comes in time, the DDL runs and everything is released. If it does not, lockwise releases everything, waits a moment and starts again. If a gap never shows up, it gives up and tells you who is blocking.
+1. **Looks before it asks.** It checks who is using the table and for how long. If there is a long transaction, it waits for it to end. During this wait it holds no lock and no transaction. The table keeps working.
+2. **Takes a weak lock.** In one short transaction it takes `SHARE UPDATE EXCLUSIVE`. This lock does not block reads or writes. It moves autovacuum out of the way and puts DDLs in a queue.
+3. **Looks once more.** With the weak lock held, it checks the table again. If another session waits behind the weak lock, or a transaction has become long, it releases everything and starts again.
+4. **Runs the DDL with a deadline.** The DDL asks for its own operational lock. If the lock comes in time, the DDL runs and everything is released. If it does not, lockwise releases everything, waits a moment and starts again. If a gap never shows up, it gives up and tells you who is blocking.
 
 **With an autovacuum on the table.** A regular autovacuum holds the same kind of lock, so the weak lock request queues behind it. When `deadlock_timeout` passes, Postgres takes the autovacuum off the table and gives the weak lock to lockwise. Traffic is not paused while this happens.
 
 The cancel is Postgres behaviour. lockwise only waits. It sends no signal and needs no special privilege. From there the flow is the same, and the DDL runs in the transaction that already holds the weak lock.
 
+**With an anti-wraparound vacuum on the table.** Postgres does not cancel this one. lockwise waits for it to end before it asks for any lock.
+
+**With two runs on the same table.** Each run takes an advisory lock per table and keeps it until it ends. The runs go one at a time, in order of arrival.
+
 ```mermaid
 flowchart TD
-    start([Start]) --> ask[Ask for the weak lock, SHARE UPDATE EXCLUSIVE]
+    start([Start]) --> age{Table needs a freeze?}
+    age -- yes --> refused([Refuse to run])
+    age -- no --> turn[Wait for its turn on the table]
+    turn --> look[Look at who is using the table. No lock held]
+    look --> long{Long transaction or anti-wraparound vacuum?}
+    long -- yes --> wait[Wait for it to end. Traffic keeps running]
+    wait --> look
+    wait -. time is up .-> gaveup([Give up and name the blockers])
+    long -- no --> ask[Open a short transaction. Ask for the weak lock, SHARE UPDATE EXCLUSIVE]
     ask --> vacuum{Autovacuum on the table?}
     vacuum -- yes --> cancel[Wait for deadlock_timeout. Postgres cancels the autovacuum]
     cancel --> weak[Weak lock taken]
     vacuum -- no --> weak
-    weak --> look[Look at who is using the table]
-    look --> long{Long transaction in the way?}
-    long -- yes --> wait[Wait for it to end. Traffic keeps running]
-    wait --> look
-    wait -. time is up .-> gaveup([Give up and name the blockers])
-    long -- no --> ddl[Run the DDL with a deadline. The DDL asks for its own operational lock]
+    weak --> again{Someone waiting behind the weak lock, or a new long transaction?}
+    again -- yes --> release[Release everything and wait a moment]
+    again -- no --> ddl[Run the DDL with a deadline. The DDL asks for its own operational lock]
     ddl --> got{Lock in time?}
     got -- yes --> done([Commit. Success])
-    got -- no --> release[Release everything and wait a moment]
-    release --> ask
+    got -- no --> release
+    release --> look
+    release -. too many attempts .-> gaveup
 ```
 
 ## What the weak lock blocks
@@ -97,20 +108,24 @@ A regular autovacuum does not wait. It skips the table. The DDL that lockwise ru
 
 ## Advantages
 
-- **The wait uses no XID.** A transaction that holds only the weak lock has no transaction ID. It does not hold back the vacuum horizon.
-- **The wait does not grow snapshots.** With no XID, the waiting transaction does not show up in the snapshots of other sessions.
+- **The long wait holds nothing.** While it waits for long transactions, lockwise has no lock, no transaction, no XID and no snapshot. Vacuum and other maintenance keep running.
+- **The weak lock is held for seconds.** A transaction that holds only the weak lock has no transaction ID. It does not hold back the vacuum horizon and does not grow the snapshots of other sessions.
 - **The wait does not block traffic.** Reads and writes keep running, and their locks stay on the fast path.
 - **Autovacuum yields by itself.** A regular autovacuum on the table is cancelled after `deadlock_timeout`. No extra privilege is needed.
-- **DDLs run in order.** Two migrations on the same table queue on the weak lock, in order of arrival.
+- **An anti-wraparound vacuum finishes first.** lockwise waits for it with no lock, and refuses a table that needs a freeze.
+- **DDLs run in order.** Two runs on the same table go one at a time, in order of arrival.
 - **The DDL takes only the lock it needs.** A foreign key stops writes for a moment and lets reads run.
-- **The pause has a limit.** A lock request waits for at most `max_pause`.
+- **The pause has a limit.** A lock request waits for at most `max_pause`, and always less than `deadlock_timeout`, so no session is ended by a deadlock with the DDL.
+- **The transaction has a limit.** If the migration hangs, Postgres ends the transaction after `max_transaction_time` and releases the locks.
 - **Blockers are named.** When it gives up, lockwise lists the sessions in the way.
 
 ## Disadvantages
 
 - **The strong lock request takes an XID.** A request for `ACCESS EXCLUSIVE` gets a transaction ID before it waits. While it waits, that XID grows the snapshots of other sessions and holds back the vacuum horizon. This also applies to a strong lock request from another session that waits behind the weak lock.
-- **A strong lock request behind the weak lock queues traffic.** If another session asks for a strong lock while lockwise holds the weak lock, new queries queue behind that request until it times out.
-- **Maintenance on the table waits.** While the weak lock is held, `VACUUM`, `ANALYZE` and `CREATE INDEX CONCURRENTLY` on that table wait. lockwise releases the weak lock from time to time to give them a turn.
+- **A strong lock request behind the weak lock queues traffic.** If another session asks for a strong lock while lockwise holds the weak lock, new queries queue behind that request. lockwise looks for such a request before the DDL and starts over when it finds one. A request that arrives after that look waits until the DDL ends.
+- **Maintenance on the table waits.** While the weak lock is held, `VACUUM`, `ANALYZE` and `CREATE INDEX CONCURRENTLY` on that table wait. This lasts a few seconds.
+- **Each attempt cancels a regular autovacuum again.** The number of attempts is limited by `max_attempts`.
+- **A run that waits for its turn holds a snapshot.** When two runs share a table, the second one waits on an advisory lock. During that wait it holds back the vacuum horizon, for at most `max_runtime`.
 - **The table is still paused.** The pause lasts until the transactions in flight end, up to `max_pause`. A request that times out pauses the table too.
 
 ## Questions and answers
@@ -137,7 +152,19 @@ A Postgres setting. It is how long a session waits for a lock before it checks f
 
 **What about an anti-wraparound vacuum?**
 
-Postgres never cancels it. lockwise waits behind it, without queueing traffic, and gives up when the time runs out. It names the vacuum as the blocker.
+Postgres never cancels it. lockwise waits for it to end, holding no lock, and then goes on. If the time runs out first, it gives up with the reason `wraparound_vacuum` and names the vacuum as the blocker.
+
+**What about a table that needs a freeze?**
+
+lockwise reads the age of the table, of its partitions and of its TOAST table before it asks for any lock. Above `max_table_age` it does not try, and raises `Lockwise::TableMaxAgeReachedError`. The vacuum of that table has to run first.
+
+**What happens when two migrations run on the same table at the same time?**
+
+The second one waits for the first one to end. Each run holds an advisory lock per table, so they go one at a time, in order of arrival.
+
+**Can the DDL end a session of the application with a deadlock?**
+
+A lock request of the DDL waits for less than `deadlock_timeout`. It gives up before Postgres looks for a deadlock, and lockwise tries again later.
 
 **What does a cancelled autovacuum cost?**
 
@@ -228,20 +255,41 @@ end
 
 | Option | Default | Meaning |
 |---|---|---|
-| `max_pause` | `3.0` | the longest a lock request may wait, in seconds |
-| `max_runtime` | `120.0` | total time before giving up |
-| `cooldown` | `10.0` | time between attempts |
-| `poll` | `0.2` | how often it looks at the blockers |
-| `weak_lock_hold` | `60.0` | how long it keeps the weak lock before releasing it for a moment |
+| `max_pause` | `3.0` | the longest a lock request of the DDL may wait, in seconds |
+| `max_runtime` | `120.0` | total time before giving up, in seconds |
+| `max_attempts` | `6` | how many times it takes the weak lock before giving up |
+| `cooldown` | `10.0` | time between attempts, in seconds |
+| `poll` | `0.2` | how often it looks at the blockers, in seconds |
+| `max_transaction_time` | `60.0` | the longest the transaction with the locks may last, in seconds |
+| `max_table_age` | `1_000_000_000` | the oldest a table may be, in transactions |
 
-The value that matters most is `max_pause`. A shorter pause does less harm and needs a larger gap in traffic.
+The value that matters most is `max_pause`. A shorter pause does less harm and needs a larger gap in traffic. lockwise keeps the pause at 90% of the `deadlock_timeout` of the server or less.
+
+```ruby
+Lockwise.with_lock(connection, 'accounts', max_pause: 1, max_runtime: 300) do
+  add_column :accounts, :note, :text
+end
+```
 
 #### Errors
 
 | Error | When |
 |---|---|
-| `Lockwise::GaveUpError` | The time ran out. `reason` says why and `blockers` lists the sessions in the way. |
+| `Lockwise::GaveUpError` | The time or the attempts ran out. `reason` says why and `blockers` lists the sessions in the way. |
+| `Lockwise::TableMaxAgeReachedError` | A table is older than `max_table_age`. `table` and `age` say which one. |
 | `Lockwise::TransactionOpenError` | The connection was already in a transaction. |
+
+The `reason` of a `GaveUpError` is one of these.
+
+| Reason | What was in the way |
+|---|---|
+| `another_run` | another lockwise run on the same table |
+| `long_blockers` | a long transaction that did not end |
+| `wraparound_vacuum` | an anti-wraparound vacuum that did not end |
+| `prelock_timeout` | a session that kept the weak lock from being taken |
+| `waiters_behind_weak_lock` | a session that waited behind the weak lock |
+| `attempt_failed` | the DDL did not get its lock, and there was no time for another attempt |
+| `attempts_exhausted` | all the `max_attempts` attempts failed |
 
 ### Binary
 
@@ -285,7 +333,7 @@ The exit code is `0` for success, `2` for gave up and `1` for error.
 
 ## Requirements
 
-The database user needs the `pg_monitor` role, to see the transactions of other users. Use a direct connection to Postgres.
+The database user needs the `pg_monitor` role, to see the transactions of other users. Use a direct connection to Postgres, because lockwise keeps a session lock for the whole run.
 
 ## Tests
 
