@@ -1,4 +1,4 @@
-# H5: DDLs that take the pre-lock on the same table are served in arrival order.
+# H5: DDLs that take the weak lock on the same table are served in arrival order.
 
 mig "CREATE TABLE h5 (id int) WITH (autovacuum_enabled = false)"
 
@@ -32,9 +32,9 @@ third_at=$(out h5_third | tail -1)
 gap=$(awk -v second="$second_at" -v third="$third_at" 'BEGIN { printf "%.2f", third - second }')
 
 if between "$gap" 0.9 2; then
-  report H5 PASSOU "a terceira DDL foi atendida ${gap}s depois da segunda"
+  report H5 PASSED "the third DDL got the lock ${gap}s after the second"
 else
-  report H5 REFUTADA "segunda: $second_at terceira: $third_at"
+  report H5 REFUTED "second: $second_at third: $third_at"
 fi
 
 mig "DROP TABLE h5"

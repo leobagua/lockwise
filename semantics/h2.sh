@@ -34,9 +34,9 @@ queue_behind_holder "SHARE UPDATE EXCLUSIVE"
 insert_result=$(probe "INSERT INTO h2 VALUES (1)" RowExclusiveLock)
 wait
 if [[ "$insert_result" == "t "* ]]; then
-  report H2 PASSOU "INSERT passa com pré-lock pendente e fica no fast-path"
+  report H2 PASSED "an INSERT passes a pending weak lock request and stays on the fast path"
 else
-  report H2 REFUTADA "saída: $insert_result"
+  report H2 REFUTED "output: $insert_result"
 fi
 
 queue_behind_holder "SHARE ROW EXCLUSIVE"
@@ -44,18 +44,18 @@ select_result=$(probe "SELECT count(*) FROM h2" AccessShareLock)
 insert_result=$(probe "INSERT INTO h2 VALUES (2)" RowExclusiveLock)
 wait
 if [[ "$select_result" == *"f "* && "$insert_result" == *"statement timeout"* ]]; then
-  report H2-controle-SRE PASSOU "SELECT passa fora do fast-path, INSERT fica represado"
+  report H2-control-SRE PASSED "a SELECT passes off the fast path, an INSERT waits"
 else
-  report H2-controle-SRE REFUTADA "select: $select_result insert: $insert_result"
+  report H2-control-SRE REFUTED "select: $select_result insert: $insert_result"
 fi
 
 queue_behind_holder "ACCESS EXCLUSIVE"
 select_result=$(probe "SELECT count(*) FROM h2" AccessShareLock)
 wait
 if [[ "$select_result" == *"statement timeout"* ]]; then
-  report H2-controle-AEL PASSOU "SELECT novo fica represado"
+  report H2-control-AEL PASSED "a new SELECT waits"
 else
-  report H2-controle-AEL REFUTADA "select: $select_result"
+  report H2-control-AEL REFUTED "select: $select_result"
 fi
 
 mig "DROP TABLE h2"

@@ -5,7 +5,7 @@ mig "CREATE TABLE h1 (id int, pad text) WITH (
   autovacuum_vacuum_threshold = 0, autovacuum_vacuum_scale_factor = 0,
   autovacuum_vacuum_insert_threshold = -1, autovacuum_analyze_threshold = 2000000000,
   autovacuum_vacuum_cost_delay = 100, autovacuum_vacuum_cost_limit = 1)"
-mig "INSERT INTO h1 SELECT g, repeat('x', 200) FROM generate_series(1, 50000) g"
+mig "INSERT INTO h1 SELECT number, repeat('x', 200) FROM generate_series(1, 50000) AS number"
 mig "DELETE FROM h1 WHERE id % 2 = 0"
 
 autovacuum_running="SELECT count(*) = 1 FROM pg_stat_activity
@@ -13,7 +13,7 @@ autovacuum_running="SELECT count(*) = 1 FROM pg_stat_activity
     AND query LIKE 'autovacuum: VACUUM %h1%' AND query NOT LIKE '%wraparound%'"
 
 if ! wait_for "$autovacuum_running" 20; then
-  report H1 ERRO "autovacuum não iniciou"
+  report H1 ERROR "the autovacuum did not start"
   return
 fi
 
@@ -22,9 +22,9 @@ short_attempt=$(mig "BEGIN; SET LOCAL lock_timeout = '500ms'; LOCK TABLE h1 IN S
 cancels_after_short=$(log_count 'canceling autovacuum task')
 
 if [[ "$short_attempt" == *"lock timeout"* && "$cancels_after_short" == "$cancels_before" ]]; then
-  report H1-controle PASSOU "lock_timeout 500ms falha e não cancela o autovacuum"
+  report H1-control PASSED "a lock_timeout of 500ms times out and does not cancel the autovacuum"
 else
-  report H1-controle REFUTADA "saída: $short_attempt, cancelamentos $cancels_before -> $cancels_after_short"
+  report H1-control REFUTED "output: $short_attempt, cancellations went from $cancels_before to $cancels_after_short"
 fi
 
 wait_for "$autovacuum_running" 20
@@ -43,9 +43,9 @@ elapsed=$(out h1_long | tail -1)
 cancels_after_long=$(log_count 'canceling autovacuum task')
 
 if between "$elapsed" 0.9 3 && [ "$cancels_after_long" -gt "$cancels_after_short" ]; then
-  report H1 PASSOU "pré-lock concedido em ${elapsed}s, autovacuum cancelado"
+  report H1 PASSED "weak lock granted in ${elapsed}s, autovacuum cancelled"
 else
-  report H1 REFUTADA "saída: $(out h1_long | tr '\n' ' '), cancelamentos $cancels_after_short -> $cancels_after_long"
+  report H1 REFUTED "output: $(out h1_long | tr '\n' ' '), cancellations went from $cancels_after_short to $cancels_after_long"
 fi
 
 mig "DROP TABLE h1"

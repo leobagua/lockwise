@@ -1,4 +1,4 @@
-# H3: while the pre-lock is held, a regular autovacuum skips the table. An
+# H3: while the weak lock is held, a regular autovacuum skips the table. An
 # anti-wraparound autovacuum queues behind it without blocking DML, and the
 # holder can still upgrade to ACCESS EXCLUSIVE past that queued vacuum.
 
@@ -19,9 +19,9 @@ wait
 
 skips=$(log_count 'skipping vacuum of "h3"')
 if [ "$skips" -gt 0 ]; then
-  report H3-comum PASSOU "autovacuum comum pulou a tabela $skips vezes"
+  report H3-regular PASSED "a regular autovacuum skipped the table $skips times"
 else
-  report H3-comum REFUTADA "nenhum skip no log"
+  report H3-regular REFUTED "no skip in the log"
 fi
 mig "DROP TABLE h3"
 
@@ -55,19 +55,19 @@ wraparound_waiting="SELECT count(*) = 1 FROM pg_stat_activity
 if wait_for "$wraparound_waiting" 15; then
   dml=$(mig "BEGIN; SET LOCAL statement_timeout = '1s'; INSERT INTO h3w VALUES (0); SELECT count(*) > 0 FROM h3w")
   if [ "$dml" = t ]; then
-    report H3-wraparound PASSOU "anti-wraparound espera na fila e DML segue"
+    report H3-wraparound PASSED "the anti-wraparound vacuum waits in the queue and DML keeps running"
   else
-    report H3-wraparound REFUTADA "DML: $dml"
+    report H3-wraparound REFUTED "DML: $dml"
   fi
 else
-  report H3-wraparound ERRO "anti-wraparound não ficou esperando o lock"
+  report H3-wraparound ERROR "the anti-wraparound vacuum did not wait for the lock"
 fi
 
 wait
 if [ "$(out h3w_holder | tail -1)" = upgraded ]; then
-  report H3-upgrade PASSOU "upgrade para ACCESS EXCLUSIVE passa na frente do anti-wraparound"
+  report H3-upgrade PASSED "the upgrade to ACCESS EXCLUSIVE goes ahead of the anti-wraparound vacuum"
 else
-  report H3-upgrade REFUTADA "saída: $(out h3w_holder | tr '\n' ' ')"
+  report H3-upgrade REFUTED "output: $(out h3w_holder | tr '\n' ' ')"
 fi
 
 mig "DROP TABLE h3w"

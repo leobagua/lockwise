@@ -32,16 +32,16 @@ SQL
 
 outcome=$(read_then_write_against "SHARE ROW EXCLUSIVE")
 if [ "$outcome" = wrote ]; then
-  report H6-SRE OBSERVADO "quem leu e depois escreve fura a fila"
+  report H6-SRE OBSERVED "a session that read and then writes jumps the queue"
 else
-  report H6-SRE OBSERVADO "quem leu e depois escreve fica represado"
+  report H6-SRE OBSERVED "a session that read and then writes waits"
 fi
 
 outcome=$(read_then_write_against "ACCESS EXCLUSIVE")
 if [ "$outcome" = wrote ]; then
-  report H6-AEL OBSERVADO "quem leu e depois escreve fura a fila"
+  report H6-AEL OBSERVED "a session that read and then writes jumps the queue"
 else
-  report H6-AEL OBSERVADO "quem leu e depois escreve fica represado"
+  report H6-AEL OBSERVED "a session that read and then writes waits"
 fi
 
 mig "DROP TABLE h6"

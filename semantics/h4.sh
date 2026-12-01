@@ -1,6 +1,6 @@
-# H4: what a transaction holding the pre-lock costs the rest of the database.
+# H4: what a transaction holding the weak lock costs the rest of the database.
 # Before any strong attempt it should have no xid and no xmin. After a failed
-# strong attempt inside a savepoint the pre-lock must survive, and we observe
+# strong attempt inside a savepoint the weak lock must survive, and we observe
 # whether the attempt left an xid assigned, per strong mode.
 
 mig "CREATE TABLE h4 (id int) WITH (autovacuum_enabled = false)"
@@ -18,9 +18,9 @@ idle_state=$(su "SELECT backend_xid IS NULL AND backend_xmin IS NULL
 wait
 
 if [ "$idle_state" = t ]; then
-  report H4-xmin PASSOU "transação só com pré-lock não tem xid nem xmin"
+  report H4-xmin PASSED "a transaction with only the weak lock has no xid and no xmin"
 else
-  report H4-xmin REFUTADA "pg_stat_activity: $idle_state"
+  report H4-xmin REFUTED "pg_stat_activity: $idle_state"
 fi
 
 failed_attempt_in_savepoint() {
@@ -53,11 +53,11 @@ for mode in "ACCESS EXCLUSIVE" "SHARE ROW EXCLUSIVE"; do
   label=H4-savepoint-$(echo "$mode" | tr -d ' ')
   read -r prelock_kept without_xid <<<"$(failed_attempt_in_savepoint "$mode")"
   if [ "$prelock_kept" != t ]; then
-    report "$label" REFUTADA "pré-lock perdido, saída: $(out h4_ddl | tr '\n' ' ')"
+    report "$label" REFUTED "weak lock lost, output: $(out h4_ddl | tr '\n' ' ')"
   elif [ "$without_xid" = t ]; then
-    report "$label" PASSOU "tentativa falha, pré-lock continua, sem xid"
+    report "$label" PASSED "the attempt fails, the weak lock stays, no xid"
   else
-    report "$label" OBSERVADO "tentativa falha, pré-lock continua, mas a transação ganhou xid"
+    report "$label" OBSERVED "the attempt fails, the weak lock stays, but the transaction got an xid"
   fi
 done
 
