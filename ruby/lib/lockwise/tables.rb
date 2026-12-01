@@ -59,6 +59,10 @@ module Lockwise
       resolved.sort_by { |row| row['oid'].to_i }.map { |row| row['statement_name'] }
     end
 
+    def oids_in_a_stable_order
+      resolved.map { |row| row['oid'].to_i }.sort
+    end
+
     private
 
     def resolved

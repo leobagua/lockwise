@@ -158,17 +158,19 @@ RSpec.describe Lockwise do
     expect(column_exists?(connection, 'note', table: 'owners')).to be(true)
   end
 
-  it 'lets two runs on the same table both finish' do
+  it 'lets two runs on the same table go in order of arrival' do
     release, blocker = open_transaction
     sleep 1
-    options = { max_pause: 0.5, poll: 0.05, cooldown: 0.2 }
-    first = lock_in_background('accounts', 'ALTER TABLE accounts ADD COLUMN note text', **options)
-    second = lock_in_background('accounts', 'ALTER TABLE accounts ADD COLUMN owner text', **options)
+    options = { max_pause: 0.5, cooldown: 0.2 }
+    first = lock_in_background('accounts', 'ALTER TABLE accounts ADD COLUMN note text', poll: 1, **options)
+    sleep 0.3
+    second = lock_in_background('accounts', 'ALTER TABLE accounts ADD COLUMN owner text', poll: 0.05, **options)
 
+    sleep 0.3
     release.push(true)
     [blocker, first, second].each(&:join)
 
-    expect(column_exists?(connection, 'note')).to be(true)
+    expect(first.value).to be < second.value # the second one looks more often, and still goes last
     expect(column_exists?(connection, 'owner')).to be(true)
   end
 

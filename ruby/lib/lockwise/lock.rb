@@ -39,8 +39,8 @@ module Lockwise
     def run(&)
       refuse_open_transaction
       @tables.refuse_too_old
-      @deadline = monotonic_now + @max_runtime
-      attempt(&)
+      @deadline = Lockwise.monotonic_now + @max_runtime
+      Turn.new(@connection, @tables).wait(@deadline) { attempt(&) }
     end
 
     private
@@ -49,7 +49,7 @@ module Lockwise
       wait_until_clear
       @transaction.run { lock_and_run(&) }
     rescue StartOver => e
-      raise gave_up(e.message) if monotonic_now + @cooldown >= @deadline
+      raise gave_up(e.message) if Lockwise.monotonic_now + @cooldown >= @deadline
 
       sleep(@cooldown)
       retry
@@ -72,7 +72,7 @@ module Lockwise
         return if long_transactions.empty?
 
         until @blockers.gone?(long_transactions)
-          raise GiveUp, @blockers.reason_to_give_up(long_transactions) if monotonic_now >= @deadline
+          raise GiveUp, @blockers.reason_to_give_up(long_transactions) if Lockwise.monotonic_now >= @deadline
 
           sleep(@poll)
         end
@@ -94,7 +94,7 @@ module Lockwise
     def take_weak_lock
       @statement_timeout = @connection.select('SHOW statement_timeout', []).first['statement_timeout']
       @connection.execute('SET LOCAL statement_timeout = 0')
-      limit_lock_wait([@server.deadlock_timeout + WEAK_LOCK_MARGIN, @deadline - monotonic_now].min)
+      limit_lock_wait([@server.deadlock_timeout + WEAK_LOCK_MARGIN, @deadline - Lockwise.monotonic_now].min)
       @connection.execute("LOCK TABLE #{@tables.in_a_stable_order.join(', ')} IN SHARE UPDATE EXCLUSIVE MODE")
       true
     rescue *@connection.lock_timeout_errors
@@ -117,9 +117,9 @@ module Lockwise
     # Locks the tables in the order given. The waits share one pause, so each
     # table gets only the time the tables before it left.
     def take_explicit_lock
-      pause_ends_at = monotonic_now + @max_pause
+      pause_ends_at = Lockwise.monotonic_now + @max_pause
       @tables.in_list_order.each do |table|
-        limit_lock_wait(pause_ends_at - monotonic_now)
+        limit_lock_wait(pause_ends_at - Lockwise.monotonic_now)
         @connection.execute("LOCK TABLE #{table} IN #{@explicit_lock} MODE")
       end
     end
@@ -142,10 +142,6 @@ module Lockwise
     # Never zero, because Postgres reads a zero lock_timeout as no timeout.
     def limit_lock_wait(seconds)
       @connection.execute("SET LOCAL lock_timeout = '#{[(seconds * 1000).round, 1].max}ms'")
-    end
-
-    def monotonic_now
-      Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end
   end
 end
