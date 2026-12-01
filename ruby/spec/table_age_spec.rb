@@ -22,7 +22,7 @@ RSpec.describe Lockwise, 'with a table that needs a freeze' do
   it 'refuses a partitioned table with an old partition' do
     create_events_table_with_two_partitions(connection)
     use_transaction_ids(connection, 1000)
-    connection.exec('VACUUM (FREEZE) events_1')
+    freeze(connection, 'events_1')
 
     expect(refused_table('events')).to eq(['events_2', false])
   end
@@ -31,7 +31,7 @@ RSpec.describe Lockwise, 'with a table that needs a freeze' do
     create_accounts_table(connection)
     connection.exec('ALTER TABLE accounts ADD COLUMN note text')
     use_transaction_ids(connection, 1000)
-    connection.exec('VACUUM (FREEZE, PROCESS_TOAST false) accounts')
+    freeze(connection, 'accounts', 'FREEZE, PROCESS_TOAST false')
 
     expect(refused_table('accounts').first).to start_with('pg_toast.')
   end

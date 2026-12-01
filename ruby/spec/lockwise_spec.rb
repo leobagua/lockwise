@@ -289,6 +289,48 @@ RSpec.describe Lockwise do
     expect(inside_the_block).to eq('700ms')
   end
 
+  context 'with the limits of its transaction' do
+    def settings_in_the_block(names, **options)
+      described_class.with_lock(connection, 'accounts', **options) do
+        names.to_h { |name| [name, connection.exec("SHOW #{name}").getvalue(0, 0)] }
+      end
+    end
+
+    it 'limits the time the transaction may stay idle, and gives the setting back' do
+      inside = settings_in_the_block(%w[idle_in_transaction_session_timeout], max_transaction_time: 5)
+
+      expect(inside).to eq('idle_in_transaction_session_timeout' => '5s')
+      expect(connection.exec('SHOW idle_in_transaction_session_timeout').getvalue(0, 0)).to eq('0')
+    end
+
+    it 'limits the time of the whole transaction, where Postgres can' do
+      skip 'transaction_timeout came with Postgres 17' if connection.server_version < 170_000
+
+      expect(settings_in_the_block(%w[transaction_timeout])).to eq('transaction_timeout' => '1min')
+    end
+
+    it 'reads committed data, whatever the default of the session' do
+      connection.exec("SET default_transaction_isolation = 'repeatable read'")
+
+      expect(settings_in_the_block(%w[transaction_isolation])).to eq('transaction_isolation' => 'read committed')
+    end
+
+    it 'lets Postgres end the transaction and release the locks when the block hangs' do
+      expect do
+        described_class.with_lock(connection, 'accounts', max_transaction_time: 0.5) do
+          connection.exec('ALTER TABLE accounts ADD COLUMN note text')
+          sleep 1
+          connection.exec('SELECT 1')
+        end
+      end.to raise_error(PG::Error)
+
+      other = connect
+      expect(locks_in_mode(other, 'AccessExclusiveLock')).not_to have_key('accounts')
+      expect(column_exists?(other, 'note')).to be(false)
+      other.close
+    end
+  end
+
   it 'reads the table name the way SQL does' do
     connection.exec('DROP TABLE IF EXISTS "Mixed"; CREATE TABLE "Mixed" (id int)')
     names = ['accounts', 'public.accounts', 'ACCOUNTS', :accounts, '"Mixed"']

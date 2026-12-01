@@ -22,11 +22,14 @@ module Lockwise
     PAUSE_PERCENTAGE_OF_DEADLOCK_TIMEOUT = 90
 
     def initialize(connection, tables, access_exclusive_in_order: false, share_row_exclusive_in_order: false,
-                   max_pause: 3.0, poll: 0.2, cooldown: 10.0, max_runtime: 120.0, max_table_age: 1_000_000_000)
+                   max_pause: 3.0, poll: 0.2, cooldown: 10.0, max_runtime: 120.0, max_table_age: 1_000_000_000,
+                   max_transaction_time: 60.0)
       @connection = Adapters.for(connection)
+      @server = Server.new(@connection)
+      @transaction = ShortTransaction.new(@connection, @server, max_transaction_time)
       @tables = Tables.new(@connection, tables, max_table_age)
       @explicit_lock = explicit_lock(access_exclusive_in_order, share_row_exclusive_in_order)
-      @max_pause = [max_pause, deadlock_timeout * PAUSE_PERCENTAGE_OF_DEADLOCK_TIMEOUT / 100.0].min
+      @max_pause = [max_pause, @server.deadlock_timeout * PAUSE_PERCENTAGE_OF_DEADLOCK_TIMEOUT / 100.0].min
       @blockers = Blockers.new(@connection, @tables.names, @max_pause, @explicit_lock)
       @poll = poll
       @cooldown = cooldown
@@ -44,7 +47,7 @@ module Lockwise
 
     def attempt(&)
       wait_until_clear
-      @connection.transaction { lock_and_run(&) }
+      @transaction.run { lock_and_run(&) }
     rescue StartOver => e
       raise gave_up(e.message) if monotonic_now + @cooldown >= @deadline
 
@@ -91,15 +94,11 @@ module Lockwise
     def take_weak_lock
       @statement_timeout = @connection.select('SHOW statement_timeout', []).first['statement_timeout']
       @connection.execute('SET LOCAL statement_timeout = 0')
-      limit_lock_wait([deadlock_timeout + WEAK_LOCK_MARGIN, @deadline - monotonic_now].min)
+      limit_lock_wait([@server.deadlock_timeout + WEAK_LOCK_MARGIN, @deadline - monotonic_now].min)
       @connection.execute("LOCK TABLE #{@tables.in_a_stable_order.join(', ')} IN SHARE UPDATE EXCLUSIVE MODE")
       true
     rescue *@connection.lock_timeout_errors
       false
-    end
-
-    def deadlock_timeout
-      @deadlock_timeout ||= @connection.select(Queries::DEADLOCK_TIMEOUT, []).first['setting'].to_f / 1000
     end
 
     def with_lock_timeout

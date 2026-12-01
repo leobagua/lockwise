@@ -80,6 +80,19 @@ module Database
     File.read(log).scan('canceling autovacuum task').size
   end
 
+  # A VACUUM does not freeze past a snapshot that another session still
+  # holds, so it runs again until the table is young.
+  def freeze(connection, table, options = 'FREEZE')
+    sql = 'SELECT age(pg_class.relfrozenxid) FROM pg_class WHERE pg_class.oid = $1::regclass'
+    50.times do
+      connection.exec("VACUUM (#{options}) #{table}")
+      return if connection.exec_params(sql, [table]).getvalue(0, 0).to_i < 100
+
+      sleep 0.1
+    end
+    raise "could not freeze #{table}"
+  end
+
   def autovacuum_skips
     log = ENV.fetch('LOCKWISE_TEST_SERVER_LOG') { raise 'run the specs through bin/test' }
     File.read(log).scan('skipping vacuum of "ledger"').size
