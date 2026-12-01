@@ -9,6 +9,9 @@ module Lockwise
     # locks of other applications in the same database.
     ADVISORY_LOCK_NAMESPACE = 2_000_599_633
 
+    # pg_advisory_lock gives back void, a type that ActiveRecord does not know.
+    TAKE = 'SELECT true AS taken FROM pg_advisory_lock($1, $2::oid::integer)'
+
     HOLDERS = <<~SQL
       SELECT pg_stat_activity.pid,
              pg_stat_activity.application_name,
@@ -46,7 +49,7 @@ module Lockwise
       @connection.transaction do
         @connection.execute('SET LOCAL statement_timeout = 0')
         @connection.execute("SET LOCAL lock_timeout = '#{[(seconds * 1000).round, 1].max}ms'")
-        @connection.select('SELECT pg_advisory_lock($1, $2::oid::integer)', [ADVISORY_LOCK_NAMESPACE, oid])
+        @connection.select(TAKE, [ADVISORY_LOCK_NAMESPACE, oid])
       end
       @taken << oid
     rescue *@connection.lock_timeout_errors
