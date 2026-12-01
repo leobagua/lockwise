@@ -421,6 +421,18 @@ RSpec.describe Lockwise do
     admin&.close
   end
 
+  it 'gives up after max_attempts failed attempts' do
+    block_runs = 0
+    fail_the_attempt = proc do
+      block_runs += 1
+      raise PG::LockNotAvailable, 'the strong lock did not come'
+    end
+
+    expect { described_class.with_lock(connection, 'accounts', max_attempts: 3, cooldown: 0.05, &fail_the_attempt) }
+      .to raise_error(Lockwise::GaveUpError) { |error| expect(error.reason).to eq('attempts_exhausted') }
+    expect(block_runs).to eq(3)
+  end
+
   it 'gives up after a failed request when there is no time for another one' do
     release, blocker, blocker_pid = open_transaction
 

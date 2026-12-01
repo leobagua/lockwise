@@ -9,6 +9,7 @@ require_relative 'lockwise/short_transaction'
 require_relative 'lockwise/queries'
 require_relative 'lockwise/blockers'
 require_relative 'lockwise/turn'
+require_relative 'lockwise/retries'
 require_relative 'lockwise/lock'
 
 # Takes strong locks on hot Postgres tables with one bounded pause.

@@ -23,7 +23,7 @@ module Lockwise
 
     def initialize(connection, tables, access_exclusive_in_order: false, share_row_exclusive_in_order: false,
                    max_pause: 3.0, poll: 0.2, cooldown: 10.0, max_runtime: 120.0, max_table_age: 1_000_000_000,
-                   max_transaction_time: 60.0)
+                   max_transaction_time: 60.0, max_attempts: 6)
       @connection = Adapters.for(connection)
       @server = Server.new(@connection)
       @transaction = ShortTransaction.new(@connection, @server, max_transaction_time)
@@ -32,7 +32,7 @@ module Lockwise
       @max_pause = [max_pause, @server.deadlock_timeout * PAUSE_PERCENTAGE_OF_DEADLOCK_TIMEOUT / 100.0].min
       @blockers = Blockers.new(@connection, @tables.names, @max_pause, @explicit_lock)
       @poll = poll
-      @cooldown = cooldown
+      @retries = Retries.new(max_attempts, cooldown)
       @max_runtime = max_runtime
     end
 
@@ -49,9 +49,10 @@ module Lockwise
       wait_until_clear
       @transaction.run { lock_and_run(&) }
     rescue StartOver => e
-      raise gave_up(e.message) if Lockwise.monotonic_now + @cooldown >= @deadline
+      reason = @retries.reason_to_stop_after(e.message, @deadline)
+      raise gave_up(reason) if reason
 
-      sleep(@cooldown)
+      @retries.rest
       retry
     rescue GiveUp => e
       raise gave_up(e.message)
