@@ -3,11 +3,11 @@
 module Lockwise
   # What the lock has to know about the server.
   class Server
-    SETTING = 'SELECT pg_settings.setting FROM pg_settings WHERE pg_settings.name = $1'
+    SETTING = 'SELECT pg_settings.setting FROM pg_catalog.pg_settings WHERE pg_settings.name = $1'
 
     # Gives the role back when it lacks the privileges of pg_read_all_stats.
     ROLE_THAT_SEES_NO_SESSION = <<~SQL
-      SELECT current_user AS role WHERE NOT pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')
+      SELECT current_user AS role WHERE NOT pg_catalog.pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')
     SQL
 
     def initialize(connection)

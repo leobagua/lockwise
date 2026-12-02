@@ -10,21 +10,25 @@ module Lockwise
     ADVISORY_LOCK_NAMESPACE = 2_000_599_633
 
     # pg_advisory_lock gives back void, a type that ActiveRecord does not know.
-    TAKE = 'SELECT true AS taken FROM pg_advisory_lock($1, $2::oid::integer)'
+    TAKE = 'SELECT true AS taken FROM pg_catalog.pg_advisory_lock($1::integer, $2::oid::integer)'
+
+    GIVE_BACK = 'SELECT pg_catalog.pg_advisory_unlock($1::integer, $2::oid::integer)'
 
     HOLDERS = <<~SQL
       SELECT pg_stat_activity.pid,
              pg_stat_activity.application_name,
              pg_stat_activity.backend_type,
-             extract(epoch FROM clock_timestamp() - pg_stat_activity.backend_start) AS age
-        FROM pg_locks
-        JOIN pg_stat_activity ON pg_stat_activity.pid = pg_locks.pid
+             extract(epoch FROM pg_catalog.clock_timestamp() - pg_stat_activity.backend_start) AS age
+        FROM pg_catalog.pg_locks
+        JOIN pg_catalog.pg_stat_activity ON pg_stat_activity.pid = pg_locks.pid
        WHERE pg_locks.locktype = 'advisory'
-         AND pg_locks.database = (SELECT pg_database.oid FROM pg_database WHERE pg_database.datname = current_database())
+         AND pg_locks.database = (SELECT pg_database.oid
+                                    FROM pg_catalog.pg_database
+                                   WHERE pg_database.datname = pg_catalog.current_database())
          AND pg_locks.classid = $1::oid
          AND pg_locks.objid = ANY($2::oid[])
          AND pg_locks.granted
-         AND pg_locks.pid <> pg_backend_pid()
+         AND pg_locks.pid <> pg_catalog.pg_backend_pid()
     SQL
 
     def initialize(connection, tables)
@@ -64,7 +68,7 @@ module Lockwise
     end
 
     def unlock(oid)
-      @connection.select('SELECT pg_advisory_unlock($1, $2::oid::integer)', [ADVISORY_LOCK_NAMESPACE, oid])
+      @connection.select(GIVE_BACK, [ADVISORY_LOCK_NAMESPACE, oid])
     end
 
     def holders

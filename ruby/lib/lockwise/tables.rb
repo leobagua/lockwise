@@ -7,7 +7,7 @@ module Lockwise
   class Tables
     RESOLVE = <<~SQL
       SELECT given.name::regclass::text AS statement_name, given.name::regclass::oid AS oid
-        FROM unnest($1::text[]) WITH ORDINALITY AS given(name, position)
+        FROM pg_catalog.unnest($1::text[]) WITH ORDINALITY AS given(name, position)
        ORDER BY given.position
     SQL
 
@@ -19,15 +19,15 @@ module Lockwise
       relations AS (
         SELECT family.oid FROM family
         UNION
-        SELECT pg_class.reltoastrelid FROM pg_class JOIN family ON family.oid = pg_class.oid
+        SELECT pg_class.reltoastrelid FROM pg_catalog.pg_class JOIN family ON family.oid = pg_class.oid
       )
       SELECT pg_class.oid::regclass::text AS name,
-             age(pg_class.relfrozenxid) AS age,
-             mxid_age(pg_class.relminmxid) AS multixact_age
-        FROM pg_class
+             pg_catalog.age(pg_class.relfrozenxid) AS age,
+             pg_catalog.mxid_age(pg_class.relminmxid) AS multixact_age
+        FROM pg_catalog.pg_class
         JOIN relations ON relations.oid = pg_class.oid
        WHERE pg_class.relkind IN ('r', 't', 'm')
-       ORDER BY greatest(age(pg_class.relfrozenxid), mxid_age(pg_class.relminmxid)) DESC
+       ORDER BY greatest(pg_catalog.age(pg_class.relfrozenxid), pg_catalog.mxid_age(pg_class.relminmxid)) DESC
        LIMIT 1
     SQL
 
