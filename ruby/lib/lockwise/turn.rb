@@ -56,7 +56,10 @@ module Lockwise
       raise GaveUpError.new('another_run', holders)
     end
 
+    # When Postgres has ended the session, the turn went with it.
     def release
+      return @taken.clear unless @connection.usable?
+
       @taken.pop.then { |oid| unlock(oid) } until @taken.empty?
     end
 

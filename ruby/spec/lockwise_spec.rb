@@ -352,6 +352,15 @@ RSpec.describe Lockwise do
       expect(column_exists?(other, 'note')).to be(false)
       other.close
     end
+
+    it 'raises the error of Postgres when it ends the session' do
+      expect do
+        described_class.with_lock(connection, 'accounts', max_transaction_time: 0.5) do
+          sleep 1
+          connection.exec('SELECT 1')
+        end
+      end.to raise_error(PG::ConnectionBad, /terminating connection due to .* timeout/)
+    end
   end
 
   it 'reads the table name the way SQL does' do

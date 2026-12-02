@@ -116,7 +116,7 @@ A regular autovacuum does not wait. It skips the table. The DDL that lockwise ru
 - **DDLs run in order.** Two runs on the same table go one at a time, in order of arrival.
 - **The DDL takes only the lock it needs.** A foreign key stops writes for a moment and lets reads run.
 - **The pause has a limit.** A lock request waits for at most `max_pause`, and always less than `deadlock_timeout`. When the DDL and another session each wait for a table the other holds, the DDL gives up first and tries again.
-- **The transaction has a limit.** If the migration hangs, Postgres ends the transaction after `max_transaction_time` and releases the locks.
+- **The transaction has a limit.** If the migration hangs, Postgres ends the session after `max_transaction_time` and releases the locks.
 - **Blockers are named.** When it gives up, lockwise lists the sessions in the way.
 
 ## Disadvantages
@@ -127,6 +127,7 @@ A regular autovacuum does not wait. It skips the table. The DDL that lockwise ru
 - **Each attempt cancels a regular autovacuum again.** The number of attempts is limited by `max_attempts`.
 - **A run that waits for its turn holds a snapshot.** When two runs share a table, the second one waits on an advisory lock. During that wait it holds back the vacuum horizon, for at most `max_runtime`.
 - **A session that asks for a stronger lock on the table can get a deadlock error.** This is a session that already reads or writes the table and then, in the same transaction, asks for a lock that conflicts with the weak lock, such as `ANALYZE`, `CREATE INDEX`, `LOCK TABLE ... IN SHARE MODE` or another DDL. If it asks while the DDL of lockwise waits for it, Postgres ends its statement at once, without waiting for `deadlock_timeout`. Traffic that only reads and writes never sees this.
+- **A long DDL is ended on Postgres 17 and later.** `max_transaction_time` covers the whole transaction there, so a statement that runs for longer loses its session. Up to Postgres 16 only the idle time is limited, and the same statement runs to the end.
 - **The table is still paused.** The pause lasts until the transactions in flight end, up to `max_pause`. A request that times out pauses the table too.
 
 ## Questions and answers
@@ -265,7 +266,7 @@ end
 | `max_attempts` | `6` | how many times it takes the weak lock before giving up |
 | `cooldown` | `10.0` | time between attempts, in seconds |
 | `poll` | `0.2` | how often it looks at the blockers, in seconds |
-| `max_transaction_time` | `60.0` | the longest the transaction with the locks may last, in seconds |
+| `max_transaction_time` | `60.0` | the longest the transaction with the locks may stay idle, in seconds. From Postgres 17 on, also the longest it may last |
 | `max_table_age` | `1_000_000_000` | the oldest a table may be, in transactions |
 
 The value that matters most is `max_pause`. A shorter pause does less harm and needs a larger gap in traffic. lockwise keeps the pause at 90% of the `deadlock_timeout` of the server or less.

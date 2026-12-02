@@ -25,6 +25,7 @@ module Lockwise
       def execute(sql) = @connection.exec(sql)
       def select(sql, binds) = @connection.exec_params(sql, Adapters.encode(binds)).to_a
       def idle? = @connection.transaction_status == PG::PQTRANS_IDLE
+      def usable? = @connection.status == PG::CONNECTION_OK
       def lock_timeout_errors = [PG::LockNotAvailable]
       def deadlock_errors = [PG::TRDeadlockDetected]
 
@@ -34,7 +35,9 @@ module Lockwise
         @connection.exec('COMMIT')
         result
       rescue StandardError
-        @connection.exec('ROLLBACK') unless idle?
+        # When Postgres has ended the session there is nothing left to roll
+        # back, and the error to raise is the one that came first.
+        @connection.exec('ROLLBACK') if usable? && !idle?
         raise
       end
     end
@@ -49,6 +52,7 @@ module Lockwise
       def execute(sql) = @connection.execute(sql)
       def select(sql, binds) = @connection.exec_query(sql, 'Lockwise', Adapters.encode(binds)).to_a
       def idle? = !@connection.transaction_open?
+      def usable? = @connection.active?
       def lock_timeout_errors = [::ActiveRecord::LockWaitTimeout]
       def deadlock_errors = [::ActiveRecord::Deadlocked]
       def transaction(&) = @connection.transaction(&)
