@@ -2,7 +2,7 @@
 
 Runs a DDL on a hot Postgres table and limits how long the table can be paused.
 
-It comes as a Ruby gem and as a single binary. Both follow the same steps and talk plain SQL to the server.
+It comes as a Ruby gem and as a single binary. Both talk plain SQL to the server. This page describes the steps of the gem. The binary follows an earlier version of them, described in the [Binary](#binary) section.
 
 > Current state: prototype.
 
@@ -304,6 +304,8 @@ The `reason` of a `GaveUpError` is one of these.
 
 ### Binary
 
+The binary follows an earlier version of the steps. It takes the weak lock first, and waits for the long transactions to end with the weak lock held, for up to `prelock_hold_s`. Then it runs the SQL with a deadline.
+
 ```bash
 cd rust
 cargo build --release
@@ -317,7 +319,7 @@ target/release/lockwise run \
 
 Repeat `--table` for several tables. Add `--share-row-exclusive` or `--access-exclusive` to take that lock before the SQL runs, on the tables in the order given.
 
-The preset is a TOML file with the same settings as the gem.
+The preset is a TOML file with the settings of the binary.
 
 ```toml
 name = "c1-window-3000ms"
@@ -344,7 +346,7 @@ The exit code is `0` for success, `2` for gave up and `1` for error.
 
 ## Requirements
 
-The database user needs the `pg_read_all_stats` role, to see the transactions of other users. Without it a table in use looks free, so lockwise raises `Lockwise::MissingPrivilegeError` before it asks for any lock.
+The database user needs the `pg_read_all_stats` role, to see the transactions of other users. The `pg_monitor` role includes it. Without it a table in use looks free, so lockwise raises `Lockwise::MissingPrivilegeError` before it asks for any lock.
 
 ```sql
 GRANT pg_read_all_stats TO migrator;
@@ -355,8 +357,14 @@ Use a direct connection to Postgres, because lockwise keeps a session lock for t
 ## Tests
 
 ```bash
-rust/bin/test   # the binary
-ruby/bin/test   # the gem
+ruby/bin/test      # the gem
+rust/bin/test      # the binary
+semantics/run.sh   # what the design takes for granted about Postgres, one script for each claim
+lab/run.sh         # the binary under pgbench traffic
 ```
 
 Each script starts a throwaway Postgres and runs the tests against it. They look for the Postgres binaries in `~/.local/share/mise/installs/postgres/17.8/bin`. Set `PG_ROOT` and `VER` to use another location.
+
+`semantics/run.sh` takes `VERSIONS`, a list such as `"16.11 17.8 18.4"`, and runs every claim on each version.
+
+The gem is tested on Postgres 14 to 19.
