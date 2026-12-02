@@ -2,9 +2,10 @@
 
 # Helpers that talk to the throwaway Postgres started by bin/test.
 module Database
-  def connect(database: nil)
+  def connect(database: nil, user: nil)
     settings = ENV.fetch('LOCKWISE_TEST_CONN') { raise 'run the specs through bin/test' }
     settings = settings.sub(/dbname=\S+/, "dbname=#{database}") if database
+    settings = settings.sub(/user=\S+/, "user=#{user}") if user
     PG.connect(settings)
   end
 

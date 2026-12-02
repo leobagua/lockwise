@@ -38,6 +38,7 @@ module Lockwise
 
     def run(&)
       refuse_open_transaction
+      @server.refuse_role_that_sees_no_session
       @tables.refuse_too_old
       @deadline = Lockwise.monotonic_now + @max_runtime
       Turn.new(@connection, @tables).wait(@deadline) { attempt(&) }

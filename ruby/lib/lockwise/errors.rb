@@ -4,6 +4,14 @@ module Lockwise
   class Error < StandardError; end
   class TransactionOpenError < Error; end
 
+  # Raised before any lock is asked for, when the role cannot see what the
+  # sessions of other roles are doing.
+  class MissingPrivilegeError < Error
+    def initialize(role)
+      super("#{role} cannot see the sessions of other roles, grant it pg_read_all_stats")
+    end
+  end
+
   # Raised before any lock is asked for, when a table needs a freeze first.
   class TableMaxAgeReachedError < Error
     attr_reader :table, :age

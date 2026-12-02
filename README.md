@@ -49,7 +49,7 @@ It does four things, in this order.
 
 **With an autovacuum on the table.** A regular autovacuum holds the same kind of lock, so the weak lock request queues behind it. When `deadlock_timeout` passes, Postgres takes the autovacuum off the table and gives the weak lock to lockwise. Traffic is not paused while this happens.
 
-The cancel is Postgres behaviour. lockwise only waits. It sends no signal and needs no special privilege. From there the flow is the same, and the DDL runs in the transaction that already holds the weak lock.
+The cancel is Postgres behaviour. lockwise only waits. It sends no signal, and the only privilege it needs is to see the sessions of other roles. From there the flow is the same, and the DDL runs in the transaction that already holds the weak lock.
 
 **With an anti-wraparound vacuum on the table.** Postgres does not cancel this one. lockwise waits for it to end before it asks for any lock.
 
@@ -278,6 +278,7 @@ end
 | `Lockwise::GaveUpError` | The time or the attempts ran out. `reason` says why and `blockers` lists the sessions in the way. |
 | `Lockwise::TableMaxAgeReachedError` | A table is older than `max_table_age`. `table` and `age` say which one. |
 | `Lockwise::TransactionOpenError` | The connection was already in a transaction. |
+| `Lockwise::MissingPrivilegeError` | The role cannot see the sessions of other roles. |
 
 The `reason` of a `GaveUpError` is one of these.
 
@@ -333,7 +334,13 @@ The exit code is `0` for success, `2` for gave up and `1` for error.
 
 ## Requirements
 
-The database user needs the `pg_monitor` role, to see the transactions of other users. Use a direct connection to Postgres, because lockwise keeps a session lock for the whole run.
+The database user needs the `pg_read_all_stats` role, to see the transactions of other users. Without it a table in use looks free, so lockwise raises `Lockwise::MissingPrivilegeError` before it asks for any lock.
+
+```sql
+GRANT pg_read_all_stats TO migrator;
+```
+
+Use a direct connection to Postgres, because lockwise keeps a session lock for the whole run.
 
 ## Tests
 
