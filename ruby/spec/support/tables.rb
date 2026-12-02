@@ -57,6 +57,28 @@ module Tables
     use_transaction_ids(connection, 110_000)
   end
 
+  # A row locked by a transaction and locked again, with a stronger lock, by
+  # one of its subtransactions takes a multixact.
+  USE_MULTIXACT_IDS = <<~SQL
+    CREATE OR REPLACE PROCEDURE use_multixact_ids(amount int) LANGUAGE plpgsql AS $$
+    BEGIN
+      FOR step IN 1..amount LOOP
+        PERFORM FROM accounts WHERE id = 1 FOR KEY SHARE;
+        BEGIN
+          PERFORM FROM accounts WHERE id = 1 FOR UPDATE;
+        EXCEPTION WHEN division_by_zero THEN
+          NULL;
+        END;
+        COMMIT;
+      END LOOP;
+    END $$
+  SQL
+
+  def use_multixact_ids(connection, amount)
+    connection.exec(USE_MULTIXACT_IDS)
+    connection.exec("CALL use_multixact_ids(#{amount})")
+  end
+
   def use_transaction_ids(connection, amount)
     connection.exec(<<~SQL)
       CREATE OR REPLACE PROCEDURE use_transaction_ids(amount int) LANGUAGE plpgsql AS $$

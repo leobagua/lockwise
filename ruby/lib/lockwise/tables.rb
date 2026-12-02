@@ -12,8 +12,8 @@ module Lockwise
     SQL
 
     # The oldest of the tables, their partitions, the tables that inherit from
-    # them and their TOAST tables. A partitioned table holds no rows, so it
-    # has no age.
+    # them and their TOAST tables, by transaction age or by multixact age. A
+    # partitioned table and a foreign table hold no rows, so they have no age.
     OLDEST = <<~SQL.freeze
       WITH RECURSIVE #{Queries::FAMILY},
       relations AS (
@@ -21,13 +21,18 @@ module Lockwise
         UNION
         SELECT pg_class.reltoastrelid FROM pg_class JOIN family ON family.oid = pg_class.oid
       )
-      SELECT pg_class.oid::regclass::text AS name, age(pg_class.relfrozenxid) AS age
+      SELECT pg_class.oid::regclass::text AS name,
+             age(pg_class.relfrozenxid) AS age,
+             mxid_age(pg_class.relminmxid) AS multixact_age
         FROM pg_class
         JOIN relations ON relations.oid = pg_class.oid
-       WHERE pg_class.relkind <> 'p'
-       ORDER BY age(pg_class.relfrozenxid) DESC
+       WHERE pg_class.relkind IN ('r', 't', 'm')
+       ORDER BY greatest(age(pg_class.relfrozenxid), mxid_age(pg_class.relminmxid)) DESC
        LIMIT 1
     SQL
+
+    # The two ages of a table, and the column of OLDEST that holds each one.
+    AGE_COLUMN_BY_UNIT = { 'transactions' => 'age', 'multixacts' => 'multixact_age' }.freeze
 
     attr_reader :names
 
@@ -38,12 +43,16 @@ module Lockwise
     end
 
     # A table this old needs its vacuum to freeze rows, and every attempt
-    # here would make that vacuum yield.
+    # here would make that vacuum yield. Old multixacts call for the same
+    # vacuum as old transactions.
     def refuse_too_old
       oldest = @connection.select(OLDEST, [@names]).first
-      return unless oldest && oldest['age'].to_i > @max_age
+      return unless oldest
 
-      raise TableMaxAgeReachedError.new(oldest['name'], oldest['age'].to_i, @max_age)
+      AGE_COLUMN_BY_UNIT.each do |unit, column|
+        age = oldest[column].to_i
+        raise TableMaxAgeReachedError.new(oldest['name'], age, @max_age, unit) if age > @max_age
+      end
     end
 
     def in_list_order

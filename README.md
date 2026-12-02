@@ -158,7 +158,7 @@ Postgres never cancels it. lockwise waits for it to end, holding no lock, and th
 
 **What about a table that needs a freeze?**
 
-lockwise reads the age of the table, of its partitions, of the tables that inherit from it and of its TOAST table before it asks for any lock. Above `max_table_age` it does not try, and raises `Lockwise::TableMaxAgeReachedError`. The vacuum of that table has to run first.
+lockwise reads the age of the table, of its partitions, of the tables that inherit from it and of its TOAST table before it asks for any lock. The age counts in transactions and in multixacts, because both bring the same vacuum. Above `max_table_age` it does not try, and raises `Lockwise::TableMaxAgeReachedError`. The vacuum of that table has to run first.
 
 **What happens when two migrations run on the same table at the same time?**
 
@@ -267,7 +267,7 @@ end
 | `cooldown` | `10.0` | time between attempts, in seconds |
 | `poll` | `0.2` | how often it looks at the blockers, in seconds |
 | `max_transaction_time` | `60.0` | the longest the transaction with the locks may stay idle, in seconds. From Postgres 17 on, also the longest it may last |
-| `max_table_age` | `1_000_000_000` | the oldest a table may be, in transactions |
+| `max_table_age` | `1_000_000_000` | the oldest a table may be, in transactions or in multixacts |
 
 The value that matters most is `max_pause`. A shorter pause does less harm and needs a larger gap in traffic. lockwise keeps the pause at 90% of the `deadlock_timeout` of the server or less.
 

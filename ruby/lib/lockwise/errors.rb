@@ -16,10 +16,10 @@ module Lockwise
   class TableMaxAgeReachedError < Error
     attr_reader :table, :age
 
-    def initialize(table, age, max_table_age)
+    def initialize(table, age, max_table_age, unit = 'transactions')
       @table = table
       @age = age
-      super("#{table} is #{age} transactions old, above max_table_age (#{max_table_age})")
+      super("#{table} is #{age} #{unit} old, above max_table_age (#{max_table_age})")
     end
   end
 
