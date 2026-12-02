@@ -26,6 +26,7 @@ module Lockwise
       def select(sql, binds) = @connection.exec_params(sql, Adapters.encode(binds)).to_a
       def idle? = @connection.transaction_status == PG::PQTRANS_IDLE
       def lock_timeout_errors = [PG::LockNotAvailable]
+      def deadlock_errors = [PG::TRDeadlockDetected]
 
       def transaction
         @connection.exec('BEGIN')
@@ -49,6 +50,7 @@ module Lockwise
       def select(sql, binds) = @connection.exec_query(sql, 'Lockwise', Adapters.encode(binds)).to_a
       def idle? = !@connection.transaction_open?
       def lock_timeout_errors = [::ActiveRecord::LockWaitTimeout]
+      def deadlock_errors = [::ActiveRecord::Deadlocked]
       def transaction(&) = @connection.transaction(&)
     end
   end

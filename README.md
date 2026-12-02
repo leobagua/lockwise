@@ -115,7 +115,7 @@ A regular autovacuum does not wait. It skips the table. The DDL that lockwise ru
 - **An anti-wraparound vacuum finishes first.** lockwise waits for it with no lock, and refuses a table that needs a freeze.
 - **DDLs run in order.** Two runs on the same table go one at a time, in order of arrival.
 - **The DDL takes only the lock it needs.** A foreign key stops writes for a moment and lets reads run.
-- **The pause has a limit.** A lock request waits for at most `max_pause`, and always less than `deadlock_timeout`, so no session is ended by a deadlock with the DDL.
+- **The pause has a limit.** A lock request waits for at most `max_pause`, and always less than `deadlock_timeout`. When the DDL and another session each wait for a table the other holds, the DDL gives up first and tries again.
 - **The transaction has a limit.** If the migration hangs, Postgres ends the transaction after `max_transaction_time` and releases the locks.
 - **Blockers are named.** When it gives up, lockwise lists the sessions in the way.
 
@@ -126,6 +126,7 @@ A regular autovacuum does not wait. It skips the table. The DDL that lockwise ru
 - **Maintenance on the table waits.** While the weak lock is held, `VACUUM`, `ANALYZE` and `CREATE INDEX CONCURRENTLY` on that table wait. This lasts a few seconds.
 - **Each attempt cancels a regular autovacuum again.** The number of attempts is limited by `max_attempts`.
 - **A run that waits for its turn holds a snapshot.** When two runs share a table, the second one waits on an advisory lock. During that wait it holds back the vacuum horizon, for at most `max_runtime`.
+- **A session that asks for a stronger lock on the table can get a deadlock error.** This is a session that already reads or writes the table and then, in the same transaction, asks for a lock that conflicts with the weak lock, such as `ANALYZE`, `CREATE INDEX`, `LOCK TABLE ... IN SHARE MODE` or another DDL. If it asks while the DDL of lockwise waits for it, Postgres ends its statement at once, without waiting for `deadlock_timeout`. Traffic that only reads and writes never sees this.
 - **The table is still paused.** The pause lasts until the transactions in flight end, up to `max_pause`. A request that times out pauses the table too.
 
 ## Questions and answers
@@ -164,7 +165,9 @@ The second one waits for the first one to end. Each run holds an advisory lock p
 
 **Can the DDL end a session of the application with a deadlock?**
 
-A lock request of the DDL waits for less than `deadlock_timeout`. It gives up before Postgres looks for a deadlock, and lockwise tries again later.
+Not a session that only reads and writes. A lock request of the DDL waits for less than `deadlock_timeout`, so in a deadlock across tables it gives up before Postgres looks for one, and lockwise tries again later.
+
+There is one case where Postgres does not wait for `deadlock_timeout`. A session that already uses the table asks for `SHARE UPDATE EXCLUSIVE` or a stronger lock on it, while lockwise holds the weak lock. Whichever of the two requests comes second closes the cycle, and Postgres ends it as soon as it joins the queue. When that is the DDL, lockwise starts over. When that is the other session, its statement fails with a deadlock error.
 
 **What does a cancelled autovacuum cost?**
 
@@ -277,7 +280,7 @@ end
 
 | Error | When |
 |---|---|
-| `Lockwise::GaveUpError` | The time or the attempts ran out. `reason` says why and `blockers` lists the sessions in the way. |
+| `Lockwise::GaveUpError` | The time or the attempts ran out. `reason` says why, `blockers` lists the sessions in the way and `cause` is the last error from Postgres. |
 | `Lockwise::TableMaxAgeReachedError` | A table is older than `max_table_age`. `table` and `age` say which one. |
 | `Lockwise::TransactionOpenError` | The connection was already in a transaction. |
 | `Lockwise::MissingPrivilegeError` | The role cannot see the sessions of other roles. |
@@ -292,6 +295,7 @@ The `reason` of a `GaveUpError` is one of these.
 | `prelock_timeout` | a session that kept the weak lock from being taken |
 | `waiters_behind_weak_lock` | a session that waited behind the weak lock |
 | `attempt_failed` | the DDL did not get its lock, and there was no time for another attempt |
+| `deadlock` | Postgres ended the lock request of the DDL to break a deadlock, and there was no time for another attempt |
 | `attempts_exhausted` | all the `max_attempts` attempts failed |
 
 ### Binary

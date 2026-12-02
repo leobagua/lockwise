@@ -51,7 +51,7 @@ module Lockwise
       @transaction.run { lock_and_run(&) }
     rescue StartOver => e
       reason = @retries.reason_to_stop_after(e.message, @deadline)
-      raise gave_up(reason) if reason
+      raise gave_up(reason), cause: e.cause if reason
 
       @retries.rest
       retry
@@ -114,6 +114,11 @@ module Lockwise
       # A failed request for ACCESS EXCLUSIVE leaves an xid on the transaction,
       # so the whole transaction ends before the next attempt.
       raise StartOver, 'attempt_failed'
+    rescue *@connection.deadlock_errors
+      # A session that uses the table asked for a lock that conflicts with the
+      # weak lock, after the look. Postgres ends the request that closes the
+      # cycle as soon as it joins the queue, whatever the deadlock_timeout.
+      raise StartOver, 'deadlock'
     end
 
     # Locks the tables in the order given. The waits share one pause, so each

@@ -291,6 +291,27 @@ RSpec.describe Lockwise do
     expect(inside_the_block).to eq('700ms')
   end
 
+  it 'starts over when Postgres ends its lock request to break a deadlock' do
+    other = connect
+    other.exec("BEGIN; #{Database::ROW_LOCK}")
+    asker = Thread.new do
+      sleep 0.3 # the block holds the weak lock and has not asked for the strong one yet
+      other.exec('LOCK TABLE accounts IN SHARE MODE; COMMIT')
+      other.close
+    end
+
+    block_runs = 0
+    described_class.with_lock(connection, 'accounts', cooldown: 0.2) do
+      block_runs += 1
+      sleep 0.6 if block_runs == 1 # the other session is now waiting behind the weak lock
+      connection.exec('ALTER TABLE accounts ADD COLUMN note text')
+    end
+    asker.join
+
+    expect(block_runs).to eq(2)
+    expect(column_exists?(connection, 'note')).to be(true)
+  end
+
   context 'with the limits of its transaction' do
     def settings_in_the_block(names, **options)
       described_class.with_lock(connection, 'accounts', **options) do
@@ -448,6 +469,16 @@ RSpec.describe Lockwise do
     expect { described_class.with_lock(connection, 'accounts', max_attempts: 3, cooldown: 0.05, &fail_the_attempt) }
       .to raise_error(Lockwise::GaveUpError) { |error| expect(error.reason).to eq('attempts_exhausted') }
     expect(block_runs).to eq(3)
+  end
+
+  it 'keeps the error of Postgres as the cause when it gives up' do
+    fail_the_attempt = proc { raise PG::LockNotAvailable, 'the strong lock did not come' }
+
+    expect { described_class.with_lock(connection, 'accounts', max_attempts: 1, &fail_the_attempt) }
+      .to raise_error(Lockwise::GaveUpError) { |error|
+        expect(error.cause).to be_a(PG::LockNotAvailable)
+        expect(error.cause.message).to eq('the strong lock did not come')
+      }
   end
 
   it 'gives up after a failed request when there is no time for another one' do
