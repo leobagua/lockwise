@@ -11,18 +11,15 @@ module Lockwise
        ORDER BY given.position
     SQL
 
-    # The oldest of the tables, their partitions and their TOAST tables. A
-    # partitioned table holds no rows, so it has no age.
-    OLDEST = <<~SQL
-      WITH tables AS (
-        SELECT target::oid AS oid FROM unnest($1::regclass[]) AS target
-        UNION
-        SELECT pg_partition_tree.relid::oid FROM unnest($1::regclass[]) AS target, pg_partition_tree(target)
-      ),
+    # The oldest of the tables, their partitions, the tables that inherit from
+    # them and their TOAST tables. A partitioned table holds no rows, so it
+    # has no age.
+    OLDEST = <<~SQL.freeze
+      WITH RECURSIVE #{Queries::FAMILY},
       relations AS (
-        SELECT tables.oid FROM tables
+        SELECT family.oid FROM family
         UNION
-        SELECT pg_class.reltoastrelid FROM pg_class JOIN tables ON tables.oid = pg_class.oid
+        SELECT pg_class.reltoastrelid FROM pg_class JOIN family ON family.oid = pg_class.oid
       )
       SELECT pg_class.oid::regclass::text AS name, age(pg_class.relfrozenxid) AS age
         FROM pg_class

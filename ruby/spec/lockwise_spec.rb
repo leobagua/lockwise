@@ -367,6 +367,23 @@ RSpec.describe Lockwise do
     expect(column_exists?(connection, 'note', table: 'events')).to be(true)
   end
 
+  it 'waits for a long transaction that only touched a table that inherits from it' do
+    create_vehicles_table_with_a_table_that_inherits_from_it(connection)
+    release, writer = open_transaction('UPDATE trucks SET id = id')
+    sleep 1
+    release_after(release, 1)
+
+    block_runs = 0
+    described_class.with_lock(connection, 'vehicles', max_pause: 0.5, poll: 0.05, cooldown: 0.2) do
+      block_runs += 1
+      connection.exec('ALTER TABLE vehicles ADD COLUMN note text')
+    end
+    writer.join
+
+    expect(block_runs).to eq(1)
+    expect(column_exists?(connection, 'note', table: 'trucks')).to be(true)
+  end
+
   it 'waits for a prepared transaction, which has no session' do
     preparer = connect
     preparer.exec("BEGIN; UPDATE accounts SET id = id; PREPARE TRANSACTION 'lockwise_spec'")

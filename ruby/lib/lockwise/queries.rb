@@ -3,11 +3,22 @@
 module Lockwise
   # The SQL that finds the blockers.
   module Queries
+    # The tables of the list in $1, with their partitions and the tables that
+    # inherit from them, at any depth. It goes first in a WITH RECURSIVE.
+    FAMILY = <<~SQL.chomp
+      family AS (
+        SELECT target::oid AS oid FROM unnest($1::regclass[]) AS target
+        UNION
+        SELECT pg_inherits.inhrelid FROM pg_inherits JOIN family ON family.oid = pg_inherits.inhparent
+      )
+    SQL
+
     # A prepared transaction keeps its locks without a session, so it is not in
     # pg_stat_activity. Its locks have no pid, and its transactionid lock leads
     # to pg_prepared_xacts. pg_locks is read once, because each read is costly.
-    BLOCKERS = <<~SQL
-      WITH all_locks AS MATERIALIZED (
+    BLOCKERS = <<~SQL.freeze
+      WITH RECURSIVE #{FAMILY},
+      all_locks AS MATERIALIZED (
         SELECT pg_locks.locktype, pg_locks.database, pg_locks.relation, pg_locks.transactionid,
                pg_locks.virtualtransaction, pg_locks.pid, pg_locks.mode, pg_locks.granted
           FROM pg_locks
@@ -17,11 +28,7 @@ module Lockwise
           FROM all_locks
          WHERE all_locks.locktype = 'relation'
            AND all_locks.database = (SELECT pg_database.oid FROM pg_database WHERE pg_database.datname = current_database())
-           AND all_locks.relation IN (
-                 SELECT target FROM unnest($1::regclass[]) AS target
-                 UNION
-                 SELECT pg_partition_tree.relid FROM unnest($1::regclass[]) AS target, pg_partition_tree(target)
-               )
+           AND all_locks.relation IN (SELECT family.oid FROM family)
            AND all_locks.pid IS DISTINCT FROM pg_backend_pid()
       )
       SELECT pg_stat_activity.pid,

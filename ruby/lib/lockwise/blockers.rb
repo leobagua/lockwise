@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 module Lockwise
-  # Finds the sessions that hold locks on the tables, or on their partitions.
+  # Finds the sessions that hold locks on the tables, on their partitions or on
+  # the tables that inherit from them.
   class Blockers
     WEAK_LOCK_CONFLICTS =
       '{ShareUpdateExclusiveLock,ShareLock,ShareRowExclusiveLock,ExclusiveLock,AccessExclusiveLock}'

@@ -87,7 +87,7 @@ module Database
     sql = 'SELECT age(pg_class.relfrozenxid) FROM pg_class WHERE pg_class.oid = $1::regclass'
     50.times do
       connection.exec("VACUUM (#{options}) #{table}")
-      return if connection.exec_params(sql, [table]).getvalue(0, 0).to_i < 100
+      return if connection.exec_params(sql, [table.delete_prefix('ONLY ')]).getvalue(0, 0).to_i < 100
 
       sleep 0.1
     end

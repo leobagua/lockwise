@@ -20,6 +20,14 @@ module Tables
     connection.exec('INSERT INTO events VALUES (1, 1), (2, 2)')
   end
 
+  def create_vehicles_table_with_a_table_that_inherits_from_it(connection)
+    connection.exec('SET client_min_messages = warning')
+    connection.exec('DROP TABLE IF EXISTS vehicles CASCADE')
+    connection.exec('CREATE TABLE vehicles (id int) WITH (autovacuum_enabled = false)')
+    connection.exec('CREATE TABLE trucks (axles int) INHERITS (vehicles) WITH (autovacuum_enabled = false)')
+    connection.exec('INSERT INTO trucks VALUES (1, 3)')
+  end
+
   # The cost settings make the autovacuum slow enough to still be running
   # when the lock starts.
   def create_ledger_table_with_a_slow_autovacuum(connection)

@@ -27,6 +27,15 @@ RSpec.describe Lockwise, 'with a table that needs a freeze' do
     expect(refused_table('events')).to eq(['events_2', false])
   end
 
+  it 'refuses a table when a table that inherits from it is old' do
+    create_vehicles_table_with_a_table_that_inherits_from_it(connection)
+    use_transaction_ids(connection, 1000)
+    # Up to Postgres 17 a VACUUM of the parent leaves the tables that inherit from it alone.
+    freeze(connection, connection.server_version < 180_000 ? 'vehicles' : 'ONLY vehicles')
+
+    expect(refused_table('vehicles')).to eq(['trucks', false])
+  end
+
   it 'refuses a table with an old TOAST table' do
     create_accounts_table(connection)
     connection.exec('ALTER TABLE accounts ADD COLUMN note text')

@@ -156,7 +156,7 @@ Postgres never cancels it. lockwise waits for it to end, holding no lock, and th
 
 **What about a table that needs a freeze?**
 
-lockwise reads the age of the table, of its partitions and of its TOAST table before it asks for any lock. Above `max_table_age` it does not try, and raises `Lockwise::TableMaxAgeReachedError`. The vacuum of that table has to run first.
+lockwise reads the age of the table, of its partitions, of the tables that inherit from it and of its TOAST table before it asks for any lock. Above `max_table_age` it does not try, and raises `Lockwise::TableMaxAgeReachedError`. The vacuum of that table has to run first.
 
 **What happens when two migrations run on the same table at the same time?**
 
@@ -197,6 +197,8 @@ end
 ```
 
 The connection can be an ActiveRecord connection or a `PG::Connection`.
+
+For a partitioned table, or a table that other tables inherit from, lockwise also looks at the partitions and at the tables that inherit from it.
 
 The block can run more than once. When its lock request times out, lockwise rolls the transaction back and calls the block again. Keep only the DDL in it.
 
