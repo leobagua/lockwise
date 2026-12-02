@@ -13,17 +13,20 @@ module Lockwise
       'SHARE ROW EXCLUSIVE' => "{RowExclusiveLock,#{WEAK_LOCK_CONFLICTS.delete('{}')}}"
     }.freeze
 
-    def initialize(connection, tables, max_pause, explicit_lock)
+    # A transaction is long once it has been open for long_after seconds, or
+    # for max_pause seconds when no other age is given. How long it will stay
+    # open is not known, and its age is the only sign.
+    def initialize(connection, tables, explicit_lock, max_pause, long_after)
       @connection = connection
       @tables = tables
-      @max_pause = max_pause
       @conflicts = CONFLICTS.fetch(explicit_lock, EVERY_LOCK)
+      @long_after = [long_after || max_pause, max_pause].min
     end
 
-    # Transactions that would keep the tables paused for longer than allowed,
-    # and any autovacuum that prevents wraparound, whatever its age.
+    # Transactions that are likely to keep the tables paused for longer than
+    # allowed, and any autovacuum that prevents wraparound, whatever its age.
     def long_transactions
-      long(find(@conflicts, @max_pause))
+      long(find(@conflicts, @long_after))
     end
 
     # Looks with the weak lock held, in one read of pg_locks. A session that
@@ -31,7 +34,7 @@ module Lockwise
     # strong lock request. An autovacuum that waits there does neither: it
     # holds no lock yet, and the strong lock request goes in front of it.
     def reason_to_start_over
-      found = find(@conflicts, @max_pause)
+      found = find(@conflicts, @long_after)
       return 'waiters_behind_weak_lock' if found.any? { |blocker| blocker.waiting && !blocker.autovacuum? }
 
       'long_blockers' unless long(found).empty?

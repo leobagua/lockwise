@@ -55,6 +55,19 @@ RSpec.describe Lockwise do
     expect(column_exists?(connection, 'note')).to be(true)
   end
 
+  it 'waits with no lock for a transaction older than long_after, however short the pause it would take' do
+    release, blocker = open_transaction
+    sleep 0.3
+    release_after(release, 0.7)
+    locker = lock_in_background('accounts', 'ALTER TABLE accounts ADD COLUMN note text', long_after: 0.2, poll: 0.05)
+    sleep 0.3 # without long_after, the DDL would be waiting for its lock by now
+
+    expect(locks_in_mode(connection, 'AccessExclusiveLock')).to eq({})
+
+    [blocker, locker].each(&:join)
+    expect(column_exists?(connection, 'note')).to be(true)
+  end
+
   it 'reads pg_locks once per round while it waits' do
     reads = 0
     allow(connection).to receive(:exec_params).and_wrap_original do |original, sql, *rest|

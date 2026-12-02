@@ -23,14 +23,14 @@ module Lockwise
 
     def initialize(connection, tables, access_exclusive_in_order: false, share_row_exclusive_in_order: false,
                    max_pause: 3.0, poll: 0.2, cooldown: 10.0, max_runtime: 120.0, max_table_age: 1_000_000_000,
-                   max_transaction_time: 60.0, max_attempts: 6)
+                   max_transaction_time: 60.0, max_attempts: 6, long_after: nil)
       @connection = Adapters.for(connection)
       @server = Server.new(@connection)
       @transaction = ShortTransaction.new(@connection, @server, max_transaction_time)
       @tables = Tables.new(@connection, tables, max_table_age)
       @explicit_lock = explicit_lock(access_exclusive_in_order, share_row_exclusive_in_order)
       @max_pause = [max_pause, @server.deadlock_timeout * PAUSE_PERCENTAGE_OF_DEADLOCK_TIMEOUT / 100.0].min
-      @blockers = Blockers.new(@connection, @tables.names, @max_pause, @explicit_lock)
+      @blockers = Blockers.new(@connection, @tables.names, @explicit_lock, @max_pause, long_after)
       @poll = poll
       @retries = Retries.new(max_attempts, cooldown)
       @max_runtime = max_runtime

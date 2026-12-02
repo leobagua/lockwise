@@ -263,7 +263,8 @@ end
 
 | Option | Default | Meaning |
 |---|---|---|
-| `max_pause` | `3.0` | the longest a lock request of the DDL may wait, in seconds |
+| `max_pause` | `3.0` | the longest a lock request of the DDL may wait, in seconds. The table is paused during that wait |
+| `long_after` | the pause in use | the age, in seconds, from which a transaction counts as long. lockwise waits for a long transaction to end, with no lock, before it asks for any lock |
 | `max_runtime` | `120.0` | total time before giving up, in seconds |
 | `max_attempts` | `6` | how many times it takes the weak lock before giving up |
 | `cooldown` | `10.0` | time between attempts, in seconds |
