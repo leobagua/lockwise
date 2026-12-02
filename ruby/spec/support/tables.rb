@@ -47,6 +47,12 @@ module Tables
   # that prevents wraparound starts on it. The cost settings make it last
   # a few seconds.
   def create_archive_table_with_a_due_wraparound_vacuum(connection)
+    create_archive_table_that_gets_old_soon(connection)
+    use_transaction_ids(connection, 110_000)
+  end
+
+  # The table gets a vacuum that prevents wraparound after 100000 transactions.
+  def create_archive_table_that_gets_old_soon(connection)
     connection.exec('SET client_min_messages = warning')
     connection.exec('DROP TABLE IF EXISTS archive')
     connection.exec(<<~SQL)
@@ -54,7 +60,6 @@ module Tables
         autovacuum_freeze_max_age = 100000, autovacuum_vacuum_cost_delay = 100, autovacuum_vacuum_cost_limit = 1)
     SQL
     connection.exec('INSERT INTO archive SELECT generate_series(1, 4000)')
-    use_transaction_ids(connection, 110_000)
   end
 
   # A row locked by a transaction and locked again, with a stronger lock, by

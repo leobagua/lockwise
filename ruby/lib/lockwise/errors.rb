@@ -27,7 +27,9 @@ module Lockwise
   # autovacuum yields to the weak lock, so nobody has to wait for it. One that
   # prevents wraparound does not yield.
   Blocker = Struct.new(:pid, :application, :backend_type, :age, :started, :yields_to_weak_lock, :waiting,
-                       :prevents_wraparound)
+                       :prevents_wraparound) do
+    def autovacuum? = backend_type == 'autovacuum worker'
+  end
 
   # Raised when the time runs out before the strong lock could be asked for.
   class GaveUpError < Error

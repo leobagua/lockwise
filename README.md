@@ -156,6 +156,8 @@ A Postgres setting. It is how long a session waits for a lock before it checks f
 
 Postgres never cancels it. lockwise waits for it to end, holding no lock, and then goes on. If the time runs out first, it gives up with the reason `wraparound_vacuum` and names the vacuum as the blocker.
 
+One that starts while lockwise holds the weak lock waits behind it. It holds no lock and stops no traffic, so lockwise runs the DDL, and the vacuum starts when the DDL ends.
+
 **What about a table that needs a freeze?**
 
 lockwise reads the age of the table, of its partitions, of the tables that inherit from it and of its TOAST table before it asks for any lock. The age counts in transactions and in multixacts, because both bring the same vacuum. Above `max_table_age` it does not try, and raises `Lockwise::TableMaxAgeReachedError`. The vacuum of that table has to run first.

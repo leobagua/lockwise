@@ -28,10 +28,11 @@ module Lockwise
 
     # Looks with the weak lock held, in one read of pg_locks. A session that
     # waits behind the weak lock would stop traffic, or deadlock with the
-    # strong lock request.
+    # strong lock request. An autovacuum that waits there does neither: it
+    # holds no lock yet, and the strong lock request goes in front of it.
     def reason_to_start_over
       found = find(@conflicts, @max_pause)
-      return 'waiters_behind_weak_lock' if found.any?(&:waiting)
+      return 'waiters_behind_weak_lock' if found.any? { |blocker| blocker.waiting && !blocker.autovacuum? }
 
       'long_blockers' unless long(found).empty?
     end
