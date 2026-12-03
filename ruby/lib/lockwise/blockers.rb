@@ -13,6 +13,21 @@ module Lockwise
       'SHARE ROW EXCLUSIVE' => "{RowExclusiveLock,#{WEAK_LOCK_CONFLICTS.delete('{}')}}"
     }.freeze
 
+    # Counts the transactions of a list that are still open. It reads
+    # pg_stat_activity and pg_prepared_xacts, and stays off the lock manager.
+    # The start of a transaction is compared as the text that the session wrote.
+    # Read back as a time, it can come out different, depending on the DateStyle.
+    # The unnest of two lists is syntax, and Postgres reads it from its own schema.
+    STILL_OPEN = <<~SQL
+      SELECT (SELECT pg_catalog.count(*)
+                FROM pg_catalog.pg_stat_activity
+               WHERE (pg_stat_activity.pid, pg_stat_activity.xact_start::text) IN (
+                       SELECT waited.pid, waited.started
+                         FROM unnest($1::integer[], $2::text[]) AS waited(pid, started)
+                     ))
+           + (SELECT pg_catalog.count(*) FROM pg_catalog.pg_prepared_xacts WHERE pg_prepared_xacts.gid = ANY($3::text[])) AS still_open
+    SQL
+
     # A transaction is long once it has been open for long_after seconds, or
     # for max_pause seconds when no other age is given. How long it will stay
     # open is not known, and its age is the only sign.
@@ -47,7 +62,7 @@ module Lockwise
     def gone?(blockers)
       sessions, prepared = blockers.partition(&:pid)
       binds = [sessions.map(&:pid), sessions.map(&:started), prepared.map(&:application)]
-      @connection.select(Queries::STILL_OPEN, binds).first['still_open'].to_i.zero?
+      @connection.select(STILL_OPEN, binds).first['still_open'].to_i.zero?
     end
 
     # The sessions to name when the lock gives up for the given reason.
@@ -72,7 +87,7 @@ module Lockwise
 
     def find(modes, minimum_age)
       @connection.select(Queries::BLOCKERS, [@tables, modes, minimum_age]).map do |row|
-        Blocker.new(row['pid']&.to_i, row['application_name'], row['backend_type'], row['age'].to_f,
+        Blocker.new(row['pid']&.to_i, row['application'], row['backend_type'], row['age'].to_f,
                     row['started'], true?(row['yields_to_weak_lock']), true?(row['waiting']),
                     true?(row['prevents_wraparound']))
       end

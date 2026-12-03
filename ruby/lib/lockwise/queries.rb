@@ -36,35 +36,48 @@ module Lockwise
                                      WHERE pg_database.datname = pg_catalog.current_database())
            AND all_locks.relation IN (SELECT family.oid FROM family)
            AND all_locks.pid IS DISTINCT FROM pg_catalog.pg_backend_pid()
+      ),
+      -- Postgres ends the query of an autovacuum that prevents wraparound with
+      -- the words in the LIKE.
+      sessions AS (
+        SELECT pg_stat_activity.pid,
+               pg_stat_activity.application_name,
+               pg_stat_activity.backend_type,
+               pg_stat_activity.xact_start,
+               pg_stat_activity.backend_type = 'autovacuum worker' AS is_autovacuum,
+               pg_stat_activity.backend_type = 'autovacuum worker'
+                 AND pg_stat_activity.query LIKE '%(to prevent wraparound)' AS prevents_wraparound
+          FROM pg_catalog.pg_stat_activity
       )
-      SELECT pg_stat_activity.pid,
-             pg_stat_activity.application_name,
-             pg_stat_activity.backend_type,
-             extract(epoch FROM pg_catalog.clock_timestamp() - pg_stat_activity.xact_start) AS age,
-             pg_stat_activity.xact_start::text AS started,
-             pg_stat_activity.backend_type = 'autovacuum worker'
-               AND pg_stat_activity.query NOT LIKE '%(to prevent wraparound)' AS yields_to_weak_lock,
+      -- The sessions that hold a lock on the tables in a transaction of the
+      -- minimum age, and any autovacuum that prevents wraparound.
+      SELECT sessions.pid,
+             sessions.application_name AS application,
+             sessions.backend_type,
+             extract(epoch FROM pg_catalog.clock_timestamp() - sessions.xact_start)::double precision AS age,
+             sessions.xact_start::text AS started,
+             sessions.is_autovacuum AND NOT sessions.prevents_wraparound AS yields_to_weak_lock,
              false AS waiting,
-             pg_stat_activity.backend_type = 'autovacuum worker'
-               AND pg_stat_activity.query LIKE '%(to prevent wraparound)' AS prevents_wraparound
+             sessions.prevents_wraparound
         FROM table_locks
-        JOIN pg_catalog.pg_stat_activity ON pg_stat_activity.pid = table_locks.pid
+        JOIN sessions ON sessions.pid = table_locks.pid
        WHERE table_locks.granted
          AND table_locks.mode = ANY($2::text[])
-         AND (pg_stat_activity.xact_start <= pg_catalog.clock_timestamp() - pg_catalog.make_interval(secs => $3::double precision)
-              OR pg_stat_activity.backend_type = 'autovacuum worker'
-                 AND pg_stat_activity.query LIKE '%(to prevent wraparound)')
-       GROUP BY pg_stat_activity.pid, pg_stat_activity.application_name, pg_stat_activity.backend_type,
-                pg_stat_activity.xact_start, pg_stat_activity.query
+         AND (sessions.xact_start <= pg_catalog.clock_timestamp() - pg_catalog.make_interval(secs => $3::double precision)
+              OR sessions.prevents_wraparound)
+       -- One row for each session, however many locks it holds.
+       GROUP BY sessions.pid, sessions.application_name, sessions.backend_type, sessions.xact_start,
+                sessions.is_autovacuum, sessions.prevents_wraparound
       UNION ALL
-      SELECT NULL::integer,
-             pg_prepared_xacts.gid,
-             'prepared transaction',
-             extract(epoch FROM pg_catalog.clock_timestamp() - pg_prepared_xacts.prepared),
-             NULL::text,
-             false,
-             false,
-             false
+      -- The prepared transactions of the minimum age that hold a lock on the tables.
+      SELECT NULL::integer AS pid,
+             pg_prepared_xacts.gid AS application,
+             'prepared transaction' AS backend_type,
+             extract(epoch FROM pg_catalog.clock_timestamp() - pg_prepared_xacts.prepared)::double precision AS age,
+             NULL::text AS started,
+             false AS yields_to_weak_lock,
+             false AS waiting,
+             false AS prevents_wraparound
         FROM table_locks
         JOIN all_locks ON all_locks.virtualtransaction = table_locks.virtualtransaction
                       AND all_locks.locktype = 'transactionid'
@@ -75,34 +88,19 @@ module Lockwise
          AND pg_prepared_xacts.prepared <= pg_catalog.clock_timestamp() - pg_catalog.make_interval(secs => $3::double precision)
        GROUP BY pg_prepared_xacts.gid, pg_prepared_xacts.prepared
       UNION ALL
-      SELECT pg_stat_activity.pid,
-             pg_stat_activity.application_name,
-             pg_stat_activity.backend_type,
-             extract(epoch FROM pg_catalog.clock_timestamp() - pg_stat_activity.xact_start),
-             pg_stat_activity.xact_start::text,
-             false,
-             true,
-             false
+      -- The sessions that wait for a lock on the tables, whatever their age.
+      SELECT sessions.pid,
+             sessions.application_name AS application,
+             sessions.backend_type,
+             extract(epoch FROM pg_catalog.clock_timestamp() - sessions.xact_start)::double precision AS age,
+             sessions.xact_start::text AS started,
+             false AS yields_to_weak_lock,
+             true AS waiting,
+             false AS prevents_wraparound
         FROM table_locks
-        JOIN pg_catalog.pg_stat_activity ON pg_stat_activity.pid = table_locks.pid
+        JOIN sessions ON sessions.pid = table_locks.pid
        WHERE NOT table_locks.granted
-       GROUP BY pg_stat_activity.pid, pg_stat_activity.application_name, pg_stat_activity.backend_type,
-                pg_stat_activity.xact_start
-    SQL
-
-    # Counts the transactions of a list that are still open. It reads
-    # pg_stat_activity and pg_prepared_xacts, and stays off the lock manager.
-    # The start of a transaction is compared as the text that the session wrote.
-    # Read back as a time, it can come out different, depending on the DateStyle.
-    # The unnest of two lists is syntax, and Postgres reads it from its own schema.
-    STILL_OPEN = <<~SQL
-      SELECT (SELECT pg_catalog.count(*)
-                FROM pg_catalog.pg_stat_activity
-               WHERE (pg_stat_activity.pid, pg_stat_activity.xact_start::text) IN (
-                       SELECT waited.pid, waited.started
-                         FROM unnest($1::integer[], $2::text[]) AS waited(pid, started)
-                     ))
-           + (SELECT pg_catalog.count(*) FROM pg_catalog.pg_prepared_xacts WHERE pg_prepared_xacts.gid = ANY($3::text[])) AS still_open
+       GROUP BY sessions.pid, sessions.application_name, sessions.backend_type, sessions.xact_start
     SQL
   end
 end

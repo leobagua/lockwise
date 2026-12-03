@@ -14,11 +14,13 @@ module Lockwise
 
     GIVE_BACK = 'SELECT pg_catalog.pg_advisory_unlock($1::integer, $2::oid::integer)'
 
+    # The sessions that have the turn on the tables. A turn is held between
+    # transactions too, so the age is the age of the session.
     HOLDERS = <<~SQL
       SELECT pg_stat_activity.pid,
-             pg_stat_activity.application_name,
+             pg_stat_activity.application_name AS application,
              pg_stat_activity.backend_type,
-             extract(epoch FROM pg_catalog.clock_timestamp() - pg_stat_activity.backend_start) AS age
+             extract(epoch FROM pg_catalog.clock_timestamp() - pg_stat_activity.backend_start)::double precision AS age
         FROM pg_catalog.pg_locks
         JOIN pg_catalog.pg_stat_activity ON pg_stat_activity.pid = pg_locks.pid
        WHERE pg_locks.locktype = 'advisory'
@@ -74,7 +76,7 @@ module Lockwise
     def holders
       binds = [ADVISORY_LOCK_NAMESPACE, @tables.oids_in_a_stable_order]
       @connection.select(HOLDERS, binds).map do |row|
-        Blocker.new(row['pid'].to_i, row['application_name'], row['backend_type'], row['age'].to_f)
+        Blocker.new(row['pid'].to_i, row['application'], row['backend_type'], row['age'].to_f)
       end
     end
   end
