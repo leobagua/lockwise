@@ -92,13 +92,15 @@ module Lockwise
 
     # Counts the transactions of a list that are still open. It reads
     # pg_stat_activity and pg_prepared_xacts, and stays off the lock manager.
+    # The start of a transaction is compared as the text that the session wrote.
+    # Read back as a time, it can come out different, depending on the DateStyle.
     # The unnest of two lists is syntax, and Postgres reads it from its own schema.
     STILL_OPEN = <<~SQL
       SELECT (SELECT pg_catalog.count(*)
                 FROM pg_catalog.pg_stat_activity
-               WHERE (pg_stat_activity.pid, pg_stat_activity.xact_start) IN (
+               WHERE (pg_stat_activity.pid, pg_stat_activity.xact_start::text) IN (
                        SELECT waited.pid, waited.started
-                         FROM unnest($1::integer[], $2::timestamptz[]) AS waited(pid, started)
+                         FROM unnest($1::integer[], $2::text[]) AS waited(pid, started)
                      ))
            + (SELECT pg_catalog.count(*) FROM pg_catalog.pg_prepared_xacts WHERE pg_prepared_xacts.gid = ANY($3::text[])) AS still_open
     SQL

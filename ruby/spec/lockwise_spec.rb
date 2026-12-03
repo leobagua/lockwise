@@ -535,6 +535,17 @@ RSpec.describe Lockwise do
     blocker.join
   end
 
+  it 'gives up at the deadline whatever the DateStyle of the session' do
+    connection.exec("SET datestyle = 'Postgres'; SET timezone = 'Asia/Shanghai'")
+    release, blocker, = open_transaction
+    sleep 1
+    releaser = release_after(release, 2)
+
+    expect { described_class.with_lock(connection, 'accounts', max_pause: 0.5, max_runtime: 1) { nil } }
+      .to raise_error(Lockwise::GaveUpError) { |error| expect(error.reason).to eq('long_blockers') }
+    [releaser, blocker].each(&:join)
+  end
+
   it 'gives up and names the session that holds the weak lock' do
     release, blocker, blocker_pid = open_transaction(Database::WEAK_LOCK)
 
