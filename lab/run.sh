@@ -2,19 +2,20 @@
 # Runs one blocker scenario against one preset and appends a line per repetition
 # to lab/.run/results.tsv.
 # Usage: lab/run.sh <fast|long15x1|long15x3|autovac> <preset name> [repetitions]
-#        VER=17.8 RATE=500 CLIENTS=100 TABLES="child"
+#        RATE=500 CLIENTS=100 TABLES="child"
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(dirname "$HERE")
 SCENARIO=$1
 PRESET=$2
 REPETITIONS=${3:-5}
-VER=${VER:-17.8}
 RATE=${RATE:-500}
 CLIENTS=${CLIENTS:-100}
 TABLES=${TABLES:-child}
 WARMUP=5
-BIN=${PG_ROOT:-$HOME/.local/share/mise/installs/postgres}/$VER/bin
+command -v pg_ctl >/dev/null || { echo "Postgres is not in the PATH, pg_ctl is missing" >&2; exit 1; }
+BIN=$(dirname "$(command -v pg_ctl)")
+VER=$("$BIN/postgres" -V | awk '{ print $3 }')
 RUN=$HERE/.run/$VER
 RESULTS=$HERE/.run/results.tsv
 PRESET_FILE=$ROOT/rust/presets/$PRESET.toml

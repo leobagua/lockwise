@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Starts or stops the lab cluster. Usage: lab/cluster.sh start|stop   VER=17.8
+# Starts or stops the lab cluster, with the Postgres that is in the PATH.
+# Usage: lab/cluster.sh start|stop
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
-VER=${VER:-17.8}
-BIN=${PG_ROOT:-$HOME/.local/share/mise/installs/postgres}/$VER/bin
+command -v pg_ctl >/dev/null || { echo "Postgres is not in the PATH, pg_ctl is missing" >&2; exit 1; }
+BIN=$(dirname "$(command -v pg_ctl)")
+VER=$("$BIN/postgres" -V | awk '{ print $3 }')
 RUN=$HERE/.run/$VER
 
 case ${1:-} in

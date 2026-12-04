@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Starts a throwaway Postgres, runs the given command against it, and stops it.
-# Usage: bin/with_postgres <command>...   VER=17.8 PG_ROOT=<dir with <version>/bin>
+# It uses the Postgres that is in the PATH.
+# Usage: bin/with_postgres <command>...
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
-VER=${VER:-17.8}
-BIN=${PG_ROOT:-$HOME/.local/share/mise/installs/postgres}/$VER/bin
+command -v pg_ctl >/dev/null || { echo "Postgres is not in the PATH, pg_ctl is missing" >&2; exit 1; }
+BIN=$(dirname "$(command -v pg_ctl)")
 RUN=$(dirname "$HERE")/.run/test-postgres
 
 "$BIN/pg_ctl" -D "$RUN/data" -m immediate stop >/dev/null 2>&1 || true

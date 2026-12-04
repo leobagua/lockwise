@@ -363,8 +363,6 @@ semantics/run.sh   # what the design takes for granted about Postgres, one scrip
 lab/run.sh         # the binary under pgbench traffic
 ```
 
-Each script starts a throwaway Postgres and runs the tests against it. They look for the Postgres binaries in `~/.local/share/mise/installs/postgres/17.8/bin`. Set `PG_ROOT` and `VER` to use another location.
-
-`semantics/run.sh` takes `VERSIONS`, a list such as `"16.11 17.8 18.4"`, and runs every claim on each version.
+Each script starts a throwaway Postgres and runs the tests against it. They use the Postgres that is in the `PATH`.
 
 The gem is tested on Postgres 14 to 19.
