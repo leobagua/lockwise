@@ -87,7 +87,7 @@ module Lockwise
     # The weak lock may have waited for an autovacuum to yield, so the tables
     # are looked at once more with it held.
     def lock_and_run(&)
-      reason = take_weak_lock ? blockers.reason_to_start_over : 'prelock_timeout'
+      reason = take_weak_lock ? blockers.reason_to_start_over : Reason::PRELOCK_TIMEOUT
       raise StartOver, reason if reason
 
       @connection.execute("SET LOCAL statement_timeout = '#{@statement_timeout}'")
@@ -116,12 +116,12 @@ module Lockwise
     rescue *@connection.lock_timeout_errors
       # A failed request for ACCESS EXCLUSIVE leaves an xid on the transaction,
       # so the whole transaction ends before the next attempt.
-      raise StartOver, 'attempt_failed'
+      raise StartOver, Reason::ATTEMPT_FAILED
     rescue *@connection.deadlock_errors
       # A session that uses the table asked for a lock that conflicts with the
       # weak lock, after the look. Postgres ends the request that closes the
       # cycle as soon as it joins the queue, whatever the deadlock_timeout.
-      raise StartOver, 'deadlock'
+      raise StartOver, Reason::DEADLOCK
     end
 
     # Locks the tables in the order given. The waits share one pause, so each

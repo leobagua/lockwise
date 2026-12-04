@@ -50,13 +50,13 @@ module Lockwise
     # holds no lock yet, and the strong lock request goes in front of it.
     def reason_to_start_over
       found = find(@conflicts, @long_after)
-      return 'waiters_behind_weak_lock' if found.any? { |blocker| blocker.waiting && !blocker.autovacuum? }
+      return Reason::WAITERS_BEHIND_WEAK_LOCK if found.any? { |blocker| blocker.waiting && !blocker.autovacuum? }
 
-      'long_blockers' unless long(found).empty?
+      Reason::LONG_BLOCKERS unless long(found).empty?
     end
 
     def reason_to_give_up(blockers)
-      blockers.any?(&:prevents_wraparound) ? 'wraparound_vacuum' : 'long_blockers'
+      blockers.any?(&:prevents_wraparound) ? Reason::WRAPAROUND_VACUUM : Reason::LONG_BLOCKERS
     end
 
     def gone?(blockers)
@@ -68,8 +68,8 @@ module Lockwise
     # The sessions to name when the lock gives up for the given reason.
     def behind(reason)
       case reason
-      when 'prelock_timeout' then find(WEAK_LOCK_CONFLICTS, 0).reject(&:waiting)
-      when 'long_blockers', 'wraparound_vacuum' then long_transactions
+      when Reason::PRELOCK_TIMEOUT then find(WEAK_LOCK_CONFLICTS, 0).reject(&:waiting)
+      when Reason::LONG_BLOCKERS, Reason::WRAPAROUND_VACUUM then long_transactions
       else find(@conflicts, 0).reject(&:waiting)
       end
     end

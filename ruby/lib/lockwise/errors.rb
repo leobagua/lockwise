@@ -34,7 +34,7 @@ module Lockwise
   # Raised when the time runs out before the strong lock could be asked for.
   class GaveUpError < Error
     # The reasons that follow a lock request of the DDL.
-    WAITS_OF_THE_DDL = %w[attempt_failed attempts_exhausted deadlock].freeze
+    WAITS_OF_THE_DDL = [Reason::ATTEMPT_FAILED, Reason::ATTEMPTS_EXHAUSTED, Reason::DEADLOCK].freeze
 
     attr_reader :reason, :blockers
 

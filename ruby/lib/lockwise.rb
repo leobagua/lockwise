@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'lockwise/version'
+require_relative 'lockwise/reason'
 require_relative 'lockwise/errors'
 require_relative 'lockwise/options'
 require_relative 'lockwise/adapters'

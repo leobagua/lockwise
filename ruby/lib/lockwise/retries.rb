@@ -17,7 +17,7 @@ module Lockwise
 
     # The reason to stop, or nothing when there is room for another attempt.
     def reason_to_stop(failure, deadline)
-      return 'attempts_exhausted' if @attempts >= @max_attempts
+      return Reason::ATTEMPTS_EXHAUSTED if @attempts >= @max_attempts
 
       failure if deadline.within?(@cooldown)
     end

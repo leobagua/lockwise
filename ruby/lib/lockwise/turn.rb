@@ -58,7 +58,7 @@ module Lockwise
       end
       @taken << oid
     rescue *@connection.lock_timeout_errors
-      raise GaveUpError.new('another_run', holders)
+      raise GaveUpError.new(Reason::ANOTHER_RUN, holders)
     end
 
     # When Postgres has ended the session, the turn went with it.
