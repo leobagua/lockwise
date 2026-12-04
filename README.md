@@ -263,7 +263,7 @@ end
 
 | Option | Default | Meaning |
 |---|---|---|
-| `max_pause` | `3.0` | the longest a lock request of the DDL may wait, in seconds. The table is paused during that wait |
+| `max_pause` | `3.0` | the longest a lock request of the DDL may wait, in seconds, and never more than 90% of the `deadlock_timeout` of the server. The table is paused during that wait |
 | `long_after` | the pause in use | the age, in seconds, from which a transaction counts as long. lockwise waits for a long transaction to end, with no lock, before it asks for any lock |
 | `max_runtime` | `120.0` | total time before giving up, in seconds |
 | `max_attempts` | `6` | how many times it takes the weak lock before giving up |
@@ -272,7 +272,7 @@ end
 | `max_transaction_time` | `60.0` | the longest the transaction with the locks may stay idle, in seconds. From Postgres 17 on, also the longest it may last |
 | `max_table_age` | `1_000_000_000` | the oldest a table may be, in transactions or in multixacts |
 
-The value that matters most is `max_pause`. A shorter pause does less harm and needs a larger gap in traffic. lockwise keeps the pause at 90% of the `deadlock_timeout` of the server or less.
+The value that matters most is `max_pause`. A shorter pause does less harm and needs a larger gap in traffic. On a server with the `deadlock_timeout` of Postgres, 1 second, the pause in use is 0.9 seconds.
 
 ```ruby
 Lockwise.with_lock(connection, 'accounts', max_pause: 1, max_runtime: 300) do
