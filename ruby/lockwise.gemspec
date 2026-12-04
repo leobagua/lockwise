@@ -12,4 +12,5 @@ Gem::Specification.new do |spec|
   spec.required_ruby_version = '>= 3.1'
   spec.files = Dir['lib/**/*.rb']
   spec.metadata['rubygems_mfa_required'] = 'true'
+  spec.add_dependency 'pg'
 end
