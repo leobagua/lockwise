@@ -74,7 +74,7 @@ module Lockwise
     def holders
       binds = [ADVISORY_LOCK_NAMESPACE, @tables.oids_in_a_stable_order]
       @connection.select(HOLDERS, binds).map do |row|
-        Blocker.new(row['pid'].to_i, row['application'], row['backend_type'], row['age'].to_f)
+        Blocker.new(row['pid'], row['application'], row['backend_type'], row['age'])
       end
     end
   end

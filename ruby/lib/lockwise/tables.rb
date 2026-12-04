@@ -50,7 +50,7 @@ module Lockwise
       return unless oldest
 
       AGE_COLUMN_BY_UNIT.each do |unit, column|
-        age = oldest[column].to_i
+        age = oldest[column]
         raise TableMaxAgeReachedError.new(oldest['name'], age, @max_age, unit) if age > @max_age
       end
     end
@@ -62,11 +62,11 @@ module Lockwise
     # Two runs that share tables take the weak locks in the same order, so
     # that they queue instead of deadlocking.
     def in_a_stable_order
-      resolved.sort_by { |row| row['oid'].to_i }.map { |row| row['statement_name'] }
+      resolved.sort_by { |row| row['oid'] }.map { |row| row['statement_name'] }
     end
 
     def oids_in_a_stable_order
-      resolved.map { |row| row['oid'].to_i }.sort
+      resolved.map { |row| row['oid'] }.sort
     end
 
     private

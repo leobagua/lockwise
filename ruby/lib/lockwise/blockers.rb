@@ -62,7 +62,7 @@ module Lockwise
     def gone?(blockers)
       sessions, prepared = blockers.partition(&:pid)
       binds = [sessions.map(&:pid), sessions.map(&:started), prepared.map(&:application)]
-      @connection.select(STILL_OPEN, binds).first['still_open'].to_i.zero?
+      @connection.select(STILL_OPEN, binds).first['still_open'].zero?
     end
 
     # The sessions to name when the lock gives up for the given reason.
@@ -80,16 +80,10 @@ module Lockwise
       found.reject { |blocker| blocker.waiting || blocker.yields_to_weak_lock }
     end
 
-    # A pg connection gives a boolean as text, and ActiveRecord as a boolean.
-    def true?(value)
-      [true, 't'].include?(value)
-    end
-
     def find(modes, minimum_age)
       @connection.select(Queries::BLOCKERS, [@tables, modes, minimum_age]).map do |row|
-        Blocker.new(row['pid']&.to_i, row['application'], row['backend_type'], row['age'].to_f,
-                    row['started'], true?(row['yields_to_weak_lock']), true?(row['waiting']),
-                    true?(row['prevents_wraparound']))
+        Blocker.new(row['pid'], row['application'], row['backend_type'], row['age'], row['started'],
+                    row['yields_to_weak_lock'], row['waiting'], row['prevents_wraparound'])
       end
     end
   end

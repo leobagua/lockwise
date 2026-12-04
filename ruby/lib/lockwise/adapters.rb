@@ -18,12 +18,18 @@ module Lockwise
 
     # A connection from the pg gem.
     class Pg
+      # bool, bigint, integer, oid and double precision. Postgres never
+      # changes the OID of a type of its own, so no query looks them up.
+      BOOLEAN = 16
+      INTEGERS = [20, 23, 26].freeze
+      DOUBLE_PRECISION = 701
+
       def initialize(connection)
         @connection = connection
       end
 
       def execute(sql) = @connection.exec(sql)
-      def select(sql, binds) = @connection.exec_params(sql, Adapters.encode(binds)).to_a
+      def select(sql, binds) = @connection.exec_params(sql, Adapters.encode(binds)).map_types!(types).to_a
       def idle? = @connection.transaction_status == PG::PQTRANS_IDLE
       def usable? = @connection.status == PG::CONNECTION_OK
       def lock_timeout_errors = [PG::LockNotAvailable]
@@ -52,6 +58,16 @@ module Lockwise
 
         @connection.cancel if @connection.transaction_status == PG::PQTRANS_ACTIVE
         @connection.exec('ROLLBACK')
+      end
+
+      # pg gives every value as text. With these, a row has the values that
+      # ActiveRecord gives.
+      def types
+        @types ||= PG::TypeMapByOid.new.tap do |types|
+          types.add_coder(PG::TextDecoder::Boolean.new(oid: BOOLEAN))
+          INTEGERS.each { |oid| types.add_coder(PG::TextDecoder::Integer.new(oid: oid)) }
+          types.add_coder(PG::TextDecoder::Float.new(oid: DOUBLE_PRECISION))
+        end
       end
     end
 
