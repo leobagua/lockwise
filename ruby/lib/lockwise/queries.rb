@@ -17,6 +17,11 @@ module Lockwise
       )
     SQL
 
+    # The database of the session, as pg_locks names it.
+    CURRENT_DATABASE = <<~SQL.chomp
+      (SELECT pg_database.oid FROM pg_catalog.pg_database WHERE pg_database.datname = pg_catalog.current_database())
+    SQL
+
     # A prepared transaction keeps its locks without a session, so it is not in
     # pg_stat_activity. Its locks have no pid, and its transactionid lock leads
     # to pg_prepared_xacts. pg_locks is read once, because each read is costly.
@@ -31,9 +36,7 @@ module Lockwise
         SELECT all_locks.pid, all_locks.virtualtransaction, all_locks.mode, all_locks.granted
           FROM all_locks
          WHERE all_locks.locktype = 'relation'
-           AND all_locks.database = (SELECT pg_database.oid
-                                      FROM pg_catalog.pg_database
-                                     WHERE pg_database.datname = pg_catalog.current_database())
+           AND all_locks.database = #{CURRENT_DATABASE}
            AND all_locks.relation IN (SELECT family.oid FROM family)
            AND all_locks.pid IS DISTINCT FROM pg_catalog.pg_backend_pid()
       ),

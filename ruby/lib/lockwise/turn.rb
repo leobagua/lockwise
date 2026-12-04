@@ -16,7 +16,7 @@ module Lockwise
 
     # The sessions that have the turn on the tables. A turn is held between
     # transactions too, so the age is the age of the session.
-    HOLDERS = <<~SQL
+    HOLDERS = <<~SQL.freeze
       SELECT pg_stat_activity.pid,
              pg_stat_activity.application_name AS application,
              pg_stat_activity.backend_type,
@@ -24,9 +24,7 @@ module Lockwise
         FROM pg_catalog.pg_locks
         JOIN pg_catalog.pg_stat_activity ON pg_stat_activity.pid = pg_locks.pid
        WHERE pg_locks.locktype = 'advisory'
-         AND pg_locks.database = (SELECT pg_database.oid
-                                    FROM pg_catalog.pg_database
-                                   WHERE pg_database.datname = pg_catalog.current_database())
+         AND pg_locks.database = #{Queries::CURRENT_DATABASE}
          AND pg_locks.classid = $1::oid
          AND pg_locks.objid = ANY($2::oid[])
          AND pg_locks.granted
