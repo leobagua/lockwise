@@ -16,7 +16,7 @@ module Lockwise
       @attempts += 1
       return 'attempts_exhausted' if @attempts >= @max_attempts
 
-      failure if Lockwise.monotonic_now + @cooldown >= deadline
+      failure if deadline.within?(@cooldown)
     end
 
     def rest

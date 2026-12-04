@@ -40,7 +40,7 @@ module Lockwise
       refuse_open_transaction
       @server.refuse_role_that_sees_no_session
       @tables.refuse_too_old
-      @deadline = Lockwise.monotonic_now + @max_runtime
+      @deadline = Deadline.new(@max_runtime)
       Turn.new(@connection, @tables).wait(@deadline) { attempt(&) }
     end
 
@@ -74,7 +74,7 @@ module Lockwise
         return if long_transactions.empty?
 
         until @blockers.gone?(long_transactions)
-          raise GiveUp, @blockers.reason_to_give_up(long_transactions) if Lockwise.monotonic_now >= @deadline
+          raise GiveUp, @blockers.reason_to_give_up(long_transactions) if @deadline.passed?
 
           sleep(@poll)
         end
@@ -96,7 +96,7 @@ module Lockwise
     def take_weak_lock
       @statement_timeout = @connection.select('SHOW statement_timeout', []).first['statement_timeout']
       timeouts.lift_statement_timeout
-      timeouts.limit_lock_wait([@server.deadlock_timeout + WEAK_LOCK_MARGIN, @deadline - Lockwise.monotonic_now].min)
+      timeouts.limit_lock_wait([@server.deadlock_timeout + WEAK_LOCK_MARGIN, @deadline.remaining].min)
       @connection.execute("LOCK TABLE #{@tables.in_a_stable_order.join(', ')} IN SHARE UPDATE EXCLUSIVE MODE")
       true
     rescue *@connection.lock_timeout_errors
@@ -124,9 +124,9 @@ module Lockwise
     # Locks the tables in the order given. The waits share one pause, so each
     # table gets only the time the tables before it left.
     def take_explicit_lock
-      pause_ends_at = Lockwise.monotonic_now + @max_pause
+      pause = Deadline.new(@max_pause)
       @tables.in_list_order.each do |table|
-        timeouts.limit_lock_wait(pause_ends_at - Lockwise.monotonic_now)
+        timeouts.limit_lock_wait(pause.remaining)
         @connection.execute("LOCK TABLE #{table} IN #{@explicit_lock} MODE")
       end
     end

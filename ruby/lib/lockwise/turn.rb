@@ -41,7 +41,7 @@ module Lockwise
     # The lock belongs to the session, so it stays until the run ends,
     # through every transaction of the run.
     def wait(deadline)
-      @tables.oids_in_a_stable_order.each { |oid| take(oid, deadline - Lockwise.monotonic_now) }
+      @tables.oids_in_a_stable_order.each { |oid| take(oid, deadline.remaining) }
       yield
     ensure
       release
