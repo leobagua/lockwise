@@ -20,7 +20,9 @@ module Lockwise
 
     # Postgres has it since version 17.
     def transaction_timeout?
-      setting('server_version_num').to_i >= 170_000
+      return @transaction_timeout if defined?(@transaction_timeout)
+
+      @transaction_timeout = setting('server_version_num').to_i >= 170_000
     end
 
     # To such a role the sessions of other roles show no transaction and no
