@@ -2,6 +2,7 @@
 
 require_relative 'lockwise/version'
 require_relative 'lockwise/errors'
+require_relative 'lockwise/options'
 require_relative 'lockwise/adapters'
 require_relative 'lockwise/queries'
 require_relative 'lockwise/tables'
@@ -15,6 +16,7 @@ require_relative 'lockwise/lock'
 # Takes strong locks on hot Postgres tables with one bounded pause.
 module Lockwise
   def self.with_lock(connection, tables, **options, &)
+    Options.refuse_senseless(tables, options)
     Lock.new(connection, tables, **options).run(&)
   end
 
