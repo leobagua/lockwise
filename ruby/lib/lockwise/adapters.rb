@@ -29,16 +29,29 @@ module Lockwise
       def lock_timeout_errors = [PG::LockNotAvailable]
       def deadlock_errors = [PG::TRDeadlockDetected]
 
+      # A timeout or a killed thread is no StandardError, so the rollback is
+      # in an ensure. Without it the transaction would stay open, with its
+      # locks, until Postgres ends the session.
       def transaction
         @connection.exec('BEGIN')
         result = yield
         @connection.exec('COMMIT')
+        committed = true
         result
-      rescue StandardError
-        # When Postgres has ended the session there is nothing left to roll
-        # back, and the error to raise is the one that came first.
-        @connection.exec('ROLLBACK') if usable? && !idle?
-        raise
+      ensure
+        roll_back unless committed
+      end
+
+      private
+
+      # When Postgres has ended the session there is nothing left to roll
+      # back, and the error to raise is the one that came first. A statement
+      # of the block that still runs is cancelled first.
+      def roll_back
+        return unless usable? && !idle?
+
+        @connection.cancel if @connection.transaction_status == PG::PQTRANS_ACTIVE
+        @connection.exec('ROLLBACK')
       end
     end
 
