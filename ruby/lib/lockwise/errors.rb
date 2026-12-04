@@ -33,6 +33,9 @@ module Lockwise
 
   # Raised when the time runs out before the strong lock could be asked for.
   class GaveUpError < Error
+    # The reasons that follow a lock request of the DDL.
+    WAITS_OF_THE_DDL = %w[attempt_failed attempts_exhausted deadlock].freeze
+
     attr_reader :reason, :blockers
 
     def initialize(reason, blockers)
@@ -44,9 +47,17 @@ module Lockwise
     private
 
     def describe_blockers
-      return 'no session in sight' if blockers.empty?
+      return nobody if blockers.empty?
 
       blockers.map { |blocker| "#{name_of(blocker)} (#{blocker.backend_type}, #{blocker.age.round(1)}s)" }.join(', ')
+    end
+
+    # The DDL can wait for a table that is not in the list, such as the other
+    # table of a foreign key, and nobody looks at the sessions on that table.
+    def nobody
+      return 'no session in sight' unless WAITS_OF_THE_DDL.include?(reason)
+
+      'no session on the tables of the list, so the DDL may have waited for a table outside the list'
     end
 
     # A prepared transaction has no pid. Its application is its identifier.

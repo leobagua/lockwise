@@ -284,6 +284,20 @@ RSpec.describe Lockwise do
       [blocker, locker].each(&:join)
     end
 
+    it 'says that the DDL may have waited for a table outside the list, when it gives up' do
+      connection.exec('INSERT INTO owners VALUES (1)')
+      release, writer, = open_transaction('UPDATE owners SET id = id WHERE id = 1')
+
+      expect do
+        described_class.with_lock(connection, 'accounts', max_pause: 0.5, cooldown: 0.1, max_attempts: 2) do
+          connection.exec('ALTER TABLE accounts ADD FOREIGN KEY (owner_id) REFERENCES owners (id) NOT VALID')
+        end
+      end.to raise_error(Lockwise::GaveUpError, /the DDL may have waited for a table outside the list/)
+    ensure
+      release.push(true)
+      writer.join
+    end
+
     it 'refuses both explicit locks at once' do
       both = { access_exclusive_in_order: true, share_row_exclusive_in_order: true }
       expect { described_class.with_lock(connection, 'accounts', **both) }
