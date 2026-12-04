@@ -82,8 +82,7 @@ module Lockwise
 
     def find(modes, minimum_age)
       @connection.select(Queries::BLOCKERS, [@tables, modes, minimum_age]).map do |row|
-        Blocker.new(row['pid'], row['application'], row['backend_type'], row['age'], row['started'],
-                    row['yields_to_weak_lock'], row['waiting'], row['prevents_wraparound'])
+        Blocker.new(**row.transform_keys(&:to_sym))
       end
     end
   end
