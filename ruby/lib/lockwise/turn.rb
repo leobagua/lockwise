@@ -33,6 +33,7 @@ module Lockwise
 
     def initialize(connection, tables)
       @connection = connection
+      @timeouts = Timeouts.new(connection)
       @tables = tables
       @taken = []
     end
@@ -51,8 +52,8 @@ module Lockwise
     # The wait holds a snapshot, so it has a limit.
     def take(oid, seconds)
       @connection.transaction do
-        @connection.execute('SET LOCAL statement_timeout = 0')
-        @connection.execute("SET LOCAL lock_timeout = '#{[(seconds * 1000).round, 1].max}ms'")
+        @timeouts.lift_statement_timeout
+        @timeouts.limit_lock_wait(seconds)
         @connection.select(TAKE, [ADVISORY_LOCK_NAMESPACE, oid])
       end
       @taken << oid

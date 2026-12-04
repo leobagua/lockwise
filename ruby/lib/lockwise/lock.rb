@@ -95,8 +95,8 @@ module Lockwise
     # before the block runs.
     def take_weak_lock
       @statement_timeout = @connection.select('SHOW statement_timeout', []).first['statement_timeout']
-      @connection.execute('SET LOCAL statement_timeout = 0')
-      limit_lock_wait([@server.deadlock_timeout + WEAK_LOCK_MARGIN, @deadline - Lockwise.monotonic_now].min)
+      timeouts.lift_statement_timeout
+      timeouts.limit_lock_wait([@server.deadlock_timeout + WEAK_LOCK_MARGIN, @deadline - Lockwise.monotonic_now].min)
       @connection.execute("LOCK TABLE #{@tables.in_a_stable_order.join(', ')} IN SHARE UPDATE EXCLUSIVE MODE")
       true
     rescue *@connection.lock_timeout_errors
@@ -107,7 +107,7 @@ module Lockwise
       if @explicit_lock
         take_explicit_lock
       else
-        limit_lock_wait(@max_pause)
+        timeouts.limit_lock_wait(@max_pause)
       end
       yield
     rescue *@connection.lock_timeout_errors
@@ -126,7 +126,7 @@ module Lockwise
     def take_explicit_lock
       pause_ends_at = Lockwise.monotonic_now + @max_pause
       @tables.in_list_order.each do |table|
-        limit_lock_wait(pause_ends_at - Lockwise.monotonic_now)
+        timeouts.limit_lock_wait(pause_ends_at - Lockwise.monotonic_now)
         @connection.execute("LOCK TABLE #{table} IN #{@explicit_lock} MODE")
       end
     end
@@ -146,9 +146,8 @@ module Lockwise
       GaveUpError.new(reason, @blockers.behind(reason))
     end
 
-    # Never zero, because Postgres reads a zero lock_timeout as no timeout.
-    def limit_lock_wait(seconds)
-      @connection.execute("SET LOCAL lock_timeout = '#{[(seconds * 1000).round, 1].max}ms'")
+    def timeouts
+      @timeouts ||= Timeouts.new(@connection)
     end
   end
 end
