@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Runs the specs of the gem against a throwaway Postgres.
+# Usage: ruby/bin/test [spec/turn_spec.rb ...]
 set -eu
 cd "$(dirname "$0")/.."
-../bin/with_postgres bundle exec rspec
+../bin/with_postgres bundle exec rspec "$@"
