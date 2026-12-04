@@ -10,12 +10,20 @@ module Lockwise
       SELECT current_user AS role WHERE NOT pg_catalog.pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')
     SQL
 
+    PAUSE_PERCENTAGE_OF_DEADLOCK_TIMEOUT = 90
+
     def initialize(connection)
       @connection = connection
     end
 
     def deadlock_timeout
       @deadlock_timeout ||= setting('deadlock_timeout').to_f / 1000
+    end
+
+    # The DDL gives up its wait before Postgres looks for a deadlock, so no
+    # session is ended by one.
+    def pause_in_use(max_pause)
+      [max_pause, deadlock_timeout * PAUSE_PERCENTAGE_OF_DEADLOCK_TIMEOUT / 100.0].min
     end
 
     # Postgres has it since version 17.

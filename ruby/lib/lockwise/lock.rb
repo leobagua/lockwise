@@ -17,30 +17,21 @@ module Lockwise
     # Postgres cancels a regular autovacuum when a session has waited for
     # deadlock_timeout behind it. The weak lock waits a little longer than that.
     WEAK_LOCK_MARGIN = 0.5
-    # The DDL gives up its wait before Postgres looks for a deadlock, so no
-    # session is ended by one.
-    PAUSE_PERCENTAGE_OF_DEADLOCK_TIMEOUT = 90
 
-    def initialize(connection, tables, access_exclusive_in_order: false, share_row_exclusive_in_order: false,
-                   max_pause: 3.0, poll: 0.2, cooldown: 10.0, max_runtime: 120.0, max_table_age: 1_000_000_000,
-                   max_transaction_time: 60.0, max_attempts: 6, long_after: nil)
+    def initialize(connection, tables, options = Options.new)
       @connection = Adapters.for(connection)
+      @options = options
       @server = Server.new(@connection)
-      @transaction = ShortTransaction.new(@connection, @server, max_transaction_time)
-      @tables = Tables.new(@connection, tables, max_table_age)
-      @explicit_lock = explicit_lock(access_exclusive_in_order, share_row_exclusive_in_order)
-      @max_pause = [max_pause, @server.deadlock_timeout * PAUSE_PERCENTAGE_OF_DEADLOCK_TIMEOUT / 100.0].min
-      @blockers = Blockers.new(@connection, @tables.names, @explicit_lock, @max_pause, long_after)
-      @poll = poll
-      @retries = Retries.new(max_attempts, cooldown)
-      @max_runtime = max_runtime
+      @transaction = ShortTransaction.new(@connection, @server, options.max_transaction_time)
+      @tables = Tables.new(@connection, tables, options.max_table_age)
+      @retries = Retries.new(options.max_attempts, options.cooldown)
     end
 
     def run(&)
       refuse_open_transaction
       @server.refuse_role_that_sees_no_session
       @tables.refuse_too_old
-      @deadline = Deadline.new(@max_runtime)
+      @deadline = Deadline.new(@options.max_runtime)
       Turn.new(@connection, @tables).wait(@deadline) { attempt(&) }
     end
 
@@ -71,13 +62,13 @@ module Lockwise
     # the wait itself only polls pg_stat_activity.
     def wait_until_clear
       loop do
-        long_transactions = @blockers.long_transactions
+        long_transactions = blockers.long_transactions
         return if long_transactions.empty?
 
-        until @blockers.gone?(long_transactions)
-          raise GiveUp, @blockers.reason_to_give_up(long_transactions) if @deadline.passed?
+        until blockers.gone?(long_transactions)
+          raise GiveUp, blockers.reason_to_give_up(long_transactions) if @deadline.passed?
 
-          sleep(@poll)
+          sleep(@options.poll)
         end
       end
     end
@@ -85,7 +76,7 @@ module Lockwise
     # The weak lock may have waited for an autovacuum to yield, so the tables
     # are looked at once more with it held.
     def lock_and_run(&)
-      reason = take_weak_lock ? @blockers.reason_to_start_over : 'prelock_timeout'
+      reason = take_weak_lock ? blockers.reason_to_start_over : 'prelock_timeout'
       raise StartOver, reason if reason
 
       @connection.execute("SET LOCAL statement_timeout = '#{@statement_timeout}'")
@@ -105,10 +96,10 @@ module Lockwise
     end
 
     def with_lock_timeout
-      if @explicit_lock
+      if @options.explicit_lock
         take_explicit_lock
       else
-        timeouts.limit_lock_wait(@max_pause)
+        timeouts.limit_lock_wait(max_pause)
       end
       yield
     rescue *@connection.lock_timeout_errors
@@ -125,30 +116,28 @@ module Lockwise
     # Locks the tables in the order given. The waits share one pause, so each
     # table gets only the time the tables before it left.
     def take_explicit_lock
-      pause = Deadline.new(@max_pause)
+      pause = Deadline.new(max_pause)
       @tables.in_list_order.each do |table|
         timeouts.limit_lock_wait(pause.remaining)
-        @connection.execute("LOCK TABLE #{table} IN #{@explicit_lock} MODE")
+        @connection.execute("LOCK TABLE #{table} IN #{@options.explicit_lock} MODE")
       end
-    end
-
-    def explicit_lock(access_exclusive_in_order, share_row_exclusive_in_order)
-      if access_exclusive_in_order && share_row_exclusive_in_order
-        raise ArgumentError, 'choose access_exclusive_in_order or share_row_exclusive_in_order, not both'
-      end
-
-      return 'ACCESS EXCLUSIVE' if access_exclusive_in_order
-
-      'SHARE ROW EXCLUSIVE' if share_row_exclusive_in_order
     end
 
     # Called after the transaction has ended, so the blockers are looked up outside it.
     def gave_up(reason)
-      GaveUpError.new(reason, @blockers.behind(reason))
+      GaveUpError.new(reason, blockers.behind(reason))
     end
 
     def timeouts
       @timeouts ||= Timeouts.new(@connection)
+    end
+
+    def max_pause
+      @max_pause ||= @server.pause_in_use(@options.max_pause)
+    end
+
+    def blockers
+      @blockers ||= Blockers.new(@connection, @tables.names, @options.explicit_lock, max_pause, @options.long_after)
     end
   end
 end

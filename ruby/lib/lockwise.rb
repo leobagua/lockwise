@@ -18,8 +18,9 @@ require_relative 'lockwise/lock'
 # Takes strong locks on hot Postgres tables with one bounded pause.
 module Lockwise
   def self.with_lock(connection, tables, **options, &)
-    Options.refuse_senseless(tables, options)
-    Lock.new(connection, tables, **options).run(&)
+    raise ArgumentError, 'give at least one table' if Array(tables).empty?
+
+    Lock.new(connection, tables, Options.new(**options)).run(&)
   end
 
   def self.monotonic_now
