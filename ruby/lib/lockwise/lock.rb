@@ -10,9 +10,12 @@ module Lockwise
   class Lock
     # Ends the transaction and starts again from the wait. The message is the reason.
     class StartOver < StandardError; end
-    # Ends the run for good. The message is the reason.
-    class GiveUp < StandardError; end
-    private_constant :StartOver, :GiveUp
+
+    # How one attempt ended. The failure is the reason to start over.
+    Outcome = Struct.new(:value, :failure, :cause, keyword_init: true) do
+      def done? = failure.nil?
+    end
+    private_constant :StartOver, :Outcome
 
     # Postgres cancels a regular autovacuum when a session has waited for
     # deadlock_timeout behind it. The weak lock waits a little longer than that.
@@ -32,23 +35,31 @@ module Lockwise
       @server.refuse_role_that_sees_no_session
       @tables.refuse_too_old
       @deadline = Deadline.new(@options.max_runtime)
-      Turn.new(@connection, @tables).wait(@deadline) { attempt(&) }
+      Turn.new(@connection, @tables).wait(@deadline) { run_until_done(&) }
     end
 
     private
 
-    def attempt(&)
-      wait_until_clear
-      @transaction.run { lock_and_run(&) }
-    rescue StartOver => e
-      @retries.count_failure
-      reason = @retries.reason_to_stop(e.message, @deadline)
-      raise gave_up(reason), cause: e.cause if reason
+    def run_until_done(&)
+      loop do
+        wait_until_clear
+        outcome = attempt(&)
+        return outcome.value if outcome.done?
 
-      @retries.rest
-      retry
-    rescue GiveUp => e
-      raise gave_up(e.message)
+        @retries.count_failure
+        reason = @retries.reason_to_stop(outcome.failure, @deadline)
+        raise gave_up(reason), cause: outcome.cause if reason
+
+        @retries.rest
+      end
+    end
+
+    # The transaction has to end before the next pass, so an exception takes
+    # the failure out of it.
+    def attempt(&)
+      Outcome.new(value: @transaction.run { lock_and_run(&) })
+    rescue StartOver => e
+      Outcome.new(failure: e.message, cause: e.cause)
     end
 
     # The lock has to own its transaction, so that it can end it at any time.
@@ -66,7 +77,7 @@ module Lockwise
         return if long_transactions.empty?
 
         until blockers.gone?(long_transactions)
-          raise GiveUp, blockers.reason_to_give_up(long_transactions) if @deadline.passed?
+          raise gave_up(blockers.reason_to_give_up(long_transactions)) if @deadline.passed?
 
           sleep(@options.poll)
         end
