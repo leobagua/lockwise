@@ -50,7 +50,8 @@ module Lockwise
       wait_until_clear
       @transaction.run { lock_and_run(&) }
     rescue StartOver => e
-      reason = @retries.reason_to_stop_after(e.message, @deadline)
+      @retries.count_failure
+      reason = @retries.reason_to_stop(e.message, @deadline)
       raise gave_up(reason), cause: e.cause if reason
 
       @retries.rest

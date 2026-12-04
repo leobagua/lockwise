@@ -10,10 +10,12 @@ module Lockwise
       @attempts = 0
     end
 
-    # Counts the attempt that has just failed. Gives the reason to stop, or
-    # nothing when there is room for another attempt.
-    def reason_to_stop_after(failure, deadline)
+    def count_failure
       @attempts += 1
+    end
+
+    # The reason to stop, or nothing when there is room for another attempt.
+    def reason_to_stop(failure, deadline)
       return 'attempts_exhausted' if @attempts >= @max_attempts
 
       failure if deadline.within?(@cooldown)
