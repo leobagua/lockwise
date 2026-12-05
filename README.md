@@ -61,23 +61,25 @@ flowchart TD
     age -- yes --> refused([Throw an error and stop])
     age -- no --> turn[Wait for its turn on the table]
     turn --> look[Look at who is using the table. No lock held]
+    turn -. time is up .-> gaveup([Throw an error with the name and pid of the blockers])
     look --> long{Long transaction or anti-wraparound vacuum?}
     long -- yes --> wait[Wait for it to end. Traffic keeps running]
     wait --> look
-    wait -. time is up .-> gaveup([Throw an error with the name and pid of the blockers])
+    wait -. time is up .-> gaveup
     long -- no --> ask[Open a short transaction. Ask for the weak lock, SHARE UPDATE EXCLUSIVE]
     ask --> vacuum{Autovacuum on the table?}
     vacuum -- yes --> cancel[Wait for deadlock_timeout. Postgres cancels the autovacuum]
-    cancel --> weak[Weak lock taken]
+    cancel --> weak{Weak lock in time?}
     vacuum -- no --> weak
-    weak --> again{Someone waiting behind the weak lock, or a new long transaction?}
-    again -- yes --> release[Release everything and wait a moment]
+    weak -- no --> release[Release everything and wait a moment]
+    weak -- yes --> again{Someone waiting behind the weak lock, or a new long transaction?}
+    again -- yes --> release
     again -- no --> ddl[Run the DDL with a deadline. The DDL asks for its own operational lock]
     ddl --> got{Lock in time?}
     got -- yes --> done([Commit. Success])
     got -- no --> release
     release --> look
-    release -. too many attempts .-> gaveup
+    release -. too many attempts or time is up .-> gaveup
 ```
 
 ## What the weak lock blocks
