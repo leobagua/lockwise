@@ -360,9 +360,10 @@ Use a direct connection to Postgres, because lockwise keeps a session lock for t
 ruby/bin/test      # the gem
 rust/bin/test      # the binary
 semantics/run.sh   # what the design takes for granted about Postgres, one script for each claim
-lab/run.sh         # the binary under pgbench traffic
 ```
 
 Each script starts a throwaway Postgres and runs the tests against it. They use the Postgres that is in the `PATH`.
+
+The lab measures the binary under `pgbench` traffic, on a cluster of its own. See [lab/README.md](lab/README.md).
 
 The gem is tested on Postgres 14 to 19.
